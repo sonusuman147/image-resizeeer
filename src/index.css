@@ -1,0 +1,76 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  @apply font-body bg-paper text-ink dark:bg-[#0E0C1E] dark:text-[#EDEBFA];
+  font-feature-settings: 'ss01';
+}
+
+.glass {
+  @apply bg-white/70 dark:bg-white/[0.06] backdrop-blur-xl border border-white/60 dark:border-white/10;
+}
+
+.grid-backdrop {
+  background-image: linear-gradient(rgba(139, 127, 232, 0.10) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(139, 127, 232, 0.10) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Custom range slider (dimension controls) */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #5b4ce6, #2e5fe0);
+  outline: none;
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+  border: 3px solid #5b4ce6;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(91, 76, 230, 0.4);
+}
+input[type='range']::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+  border: 3px solid #5b4ce6;
+  cursor: pointer;
+}
+
+/* Focus visibility for accessibility */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #5b4ce6;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(91, 76, 230, 0.35);
+  border-radius: 999px;
+}
