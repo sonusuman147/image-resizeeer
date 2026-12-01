@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/svg+xml']
 
-export default function UploadZone({ onFile, error }) {
+export default function UploadZone({ onFile, error, acceptedTypes = ACCEPTED, supportedLabel = 'PNG, JPG, WEBP, GIF, BMP, SVG', allowUnrecognizedMime = false }) {
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef(null)
 
@@ -10,8 +10,8 @@ export default function UploadZone({ onFile, error }) {
     (files) => {
       const file = files?.[0]
       if (!file) return
-      if (!ACCEPTED.includes(file.type)) {
-        onFile(null, 'That file type isn\u2019t supported yet. Try PNG, JPG, WEBP, GIF, BMP, or SVG.')
+      if (!acceptedTypes.includes(file.type) && !(allowUnrecognizedMime && (file.type === 'application/octet-stream' || file.type === ''))) {
+        onFile(null, `That file type isn’t supported here. Try ${supportedLabel}.`)
         return
       }
       if (file.size > 25 * 1024 * 1024) {
@@ -20,7 +20,7 @@ export default function UploadZone({ onFile, error }) {
       }
       onFile(file, null)
     },
-    [onFile]
+    [onFile, acceptedTypes, supportedLabel, allowUnrecognizedMime]
   )
 
   const onDrop = (e) => {
@@ -57,7 +57,7 @@ export default function UploadZone({ onFile, error }) {
       <input
         ref={inputRef}
         type="file"
-        accept={ACCEPTED.join(',')}
+        accept={acceptedTypes.join(',')}
         className="hidden"
         tabIndex={-1}
         onChange={(e) => { handleFiles(e.target.files); e.target.value = '' }}
@@ -72,7 +72,7 @@ export default function UploadZone({ onFile, error }) {
         Drop an image, or <span className="text-indigo-500">click to browse</span>
       </p>
       <p className="text-sm text-ink/50 dark:text-white/40 mt-2">
-        You can also paste an image from your clipboard &middot; PNG, JPG, WEBP, GIF, BMP, SVG &middot; up to 25MB
+        You can also paste an image from your clipboard &middot; {supportedLabel} &middot; up to 25MB
       </p>
       {error && (
         <p role="alert" className="mt-4 text-sm font-medium text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 rounded-full px-4 py-1.5">
