@@ -13,6 +13,10 @@ import PassportPhotoPage from './pages/PassportPhotoPage'
 import DocumentToolsPage from './pages/DocumentToolsPage'
 import ImageToPdfPage from './pages/ImageToPdfPage'
 import WatermarkPage from './pages/WatermarkPage'
+import PhotoEditorPage from './pages/PhotoEditorPage'
+import BackgroundRemoverPage from './pages/BackgroundRemoverPage'
+import MetadataPage from './pages/MetadataPage'
+import CollagePage from './pages/CollagePage'
 import { tools } from './utils/tools'
 import { useTheme } from './hooks/useTheme'
 
@@ -27,6 +31,10 @@ const toolPages = {
   '/document-tools': DocumentToolsPage,
   '/image-to-pdf': ImageToPdfPage,
   '/watermark': WatermarkPage,
+  '/photo-editor': PhotoEditorPage,
+  '/background-remover': BackgroundRemoverPage,
+  '/metadata': MetadataPage,
+  '/collage': CollagePage,
 }
 
 function ScrollToLocation() {
