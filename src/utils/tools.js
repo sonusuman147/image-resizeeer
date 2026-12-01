@@ -1,4 +1,4 @@
-import { Crop, FileImage, FileStack, FileText, Image, Layers, Maximize2, RotateCw, Paintbrush, ScanFace, Stamp } from 'lucide-react'
+import { Crop, FileImage, FileStack, FileText, Image, Layers, Maximize2, RotateCw, Paintbrush, ScanFace, Stamp, ContactRound } from 'lucide-react'
 
 export const toolGroups = ['Image essentials', 'Creative tools', 'Documents']
 
@@ -8,10 +8,11 @@ export const tools = [
   { name: 'Crop', path: '/crop', description: 'Frame the part of your image that matters.', group: 'Image essentials', icon: Crop, available: true },
   { name: 'Rotate & Flip', path: '/rotate', description: 'Straighten, rotate, and mirror an image.', group: 'Image essentials', icon: RotateCw, available: true },
   { name: 'Convert', path: '/convert', description: 'Switch between popular image formats.', group: 'Image essentials', icon: Layers, available: true },
-  { name: 'Batch Processing', path: '/batch', description: 'Prepare multiple images together.', group: 'Image essentials', icon: FileStack },
+  { name: 'Batch Processing', path: '/batch', description: 'Prepare multiple images together.', group: 'Image essentials', icon: FileStack, available: true },
+  { name: 'Passport Photo Maker', path: '/passport-photo', description: 'Prepare photos and printable sheets to your application requirements.', group: 'Creative tools', icon: ContactRound, available: true },
   { name: 'Background Remover', path: '/background-remover', description: 'Isolate your subject from its background.', group: 'Creative tools', icon: ScanFace },
   { name: 'Photo Editor', path: '/photo-editor', description: 'Fine-tune your photos.', group: 'Creative tools', icon: Paintbrush },
-  { name: 'Watermark', path: '/watermark', description: 'Add a signature to your images.', group: 'Creative tools', icon: Stamp },
-  { name: 'Image to PDF', path: '/image-to-pdf', description: 'Turn images into a PDF document.', group: 'Documents', icon: Image },
-  { name: 'Document Tools', path: '/document-tools', description: 'Prepare documents for sharing.', group: 'Documents', icon: FileText },
+  { name: 'Watermark', path: '/watermark', description: 'Add text or logo marks to one image or a batch.', group: 'Creative tools', icon: Stamp, available: true },
+  { name: 'Image to PDF', path: '/image-to-pdf', description: 'Turn one or more images into printable PDFs.', group: 'Documents', icon: Image, available: true },
+  { name: 'Document Tools', path: '/document-tools', description: 'Prepare application photos, signatures, and document images.', group: 'Documents', icon: FileText, available: true },
 ]
