@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Header from './components/Header'
 import UploadZone from './components/UploadZone'
 import PresetGrid from './components/PresetGrid'
 import ResizePanel, { FORMATS } from './components/ResizePanel'
 import PreviewCompare from './components/PreviewCompare'
-import { loadImage, resizeToBlob, formatBytes, downloadBlob } from './utils/resizeImage'
+import { loadImage, resizeToBlob, formatBytes, downloadBlob, validDimensions } from './utils/resizeImage'
 
 export default function App() {
+  const generation = useRef(0)
+  const originalUrlRef = useRef(null)
+  const resizedUrlRef = useRef(null)
+  const resultRef = useRef(null)
+  const mounted = useRef(true)
   const [dark, setDark] = useState(false)
   const [file, setFile] = useState(null)
   const [uploadError, setUploadError] = useState(null)
@@ -28,19 +33,48 @@ export default function App() {
   const [renameValue, setRenameValue] = useState('resized-image')
 
   useEffect(() => {
+    mounted.current = true
+    return () => {
+    mounted.current = false
+    clearTimeout(toastTimer.current)
+    clearTimeout(errorTimer.current)
+    generation.current++
+    if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current)
+    if (resizedUrlRef.current) URL.revokeObjectURL(resizedUrlRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
 
   const ratio = originalDims.width && originalDims.height ? originalDims.width / originalDims.height : 1
 
+  function clearResult() {
+    generation.current++
+    if (resizedUrlRef.current) URL.revokeObjectURL(resizedUrlRef.current)
+    resizedUrlRef.current = null
+    resultRef.current = null
+    setResizedUrl(null)
+    setResizedBlob(null)
+    setProcessing(false)
+  }
+
   async function handleFile(f, error) {
     if (error) {
       setUploadError(error)
-      setTimeout(() => setUploadError(null), 4000)
+      clearTimeout(errorTimer.current)
+      errorTimer.current = setTimeout(() => setUploadError(null), 4000)
       return
     }
+    const request = ++generation.current
     try {
       const { img, url } = await loadImage(f)
+      if (!mounted.current || request !== generation.current) { URL.revokeObjectURL(url); return }
+      if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current)
+      clearResult()
+      originalUrlRef.current = url
+      setUploadError(null)
       setFile(f)
       setImgEl(img)
       setOriginalUrl(url)
@@ -51,35 +85,43 @@ export default function App() {
       setRenameValue(f.name.replace(/\.[^/.]+$/, '') + '-resized')
       showToast(`Loaded ${f.name}`, 'success')
     } catch (e) {
-      showToast(e.message, 'error')
+      if (mounted.current && request === generation.current) showToast(e.message, 'error')
     }
   }
 
+  const toastTimer = useRef(null)
+  const errorTimer = useRef(null)
+
   function showToast(message, kind = 'success') {
+    clearTimeout(toastTimer.current)
     setToast({ message, kind })
-    setTimeout(() => setToast(null), 3000)
+    toastTimer.current = setTimeout(() => setToast(null), 3000)
   }
 
   function handleWidthChange(w) {
+    clearResult()
     setActivePreset(null)
     setWidth(w)
-    if (lockRatio && ratio) setHeight(Math.round(w / ratio))
+    if (lockRatio && ratio) setHeight(w ? Math.max(1, Math.round(w / ratio)) : 0)
   }
 
   function handleHeightChange(h) {
+    clearResult()
     setActivePreset(null)
     setHeight(h)
-    if (lockRatio && ratio) setWidth(Math.round(h * ratio))
+    if (lockRatio && ratio) setWidth(h ? Math.max(1, Math.round(h * ratio)) : 0)
   }
 
   function handlePresetSelect(preset) {
+    clearResult()
     setActivePreset(preset)
     setWidth(preset.width)
     setHeight(preset.height)
   }
 
   async function handleResize() {
-    if (!imgEl) return
+    if (!imgEl || !validDimensions(width, height)) return
+    const request = ++generation.current
     setProcessing(true)
     try {
       const { blob, url } = await resizeToBlob({
@@ -89,19 +131,23 @@ export default function App() {
         mimeType: format.mime,
         quality,
       })
+      if (!mounted.current || request !== generation.current) { URL.revokeObjectURL(url); return }
+      if (resizedUrlRef.current) URL.revokeObjectURL(resizedUrlRef.current)
+      resizedUrlRef.current = url
+      resultRef.current = { blob, format, width, height }
       setResizedBlob(blob)
       setResizedUrl(url)
       showToast('Image resized', 'success')
     } catch (e) {
-      showToast(e.message, 'error')
+      if (mounted.current && request === generation.current) showToast(e.message, 'error')
     } finally {
-      setProcessing(false)
+      if (mounted.current && request === generation.current) setProcessing(false)
     }
   }
 
   function handleDownload() {
-    if (!resizedBlob) return
-    downloadBlob(resizedBlob, `${renameValue || 'resized-image'}.${format.ext}`)
+    if (!resultRef.current) return
+    downloadBlob(resultRef.current.blob, `${renameValue || 'resized-image'}.${resultRef.current.format.ext}`)
     showToast('Download started', 'success')
   }
 
@@ -150,7 +196,7 @@ export default function App() {
                 originalUrl={originalUrl}
                 resizedUrl={resizedUrl || originalUrl}
                 originalDims={originalDims}
-                resizedDims={resizedUrl ? { width, height } : originalDims}
+                resizedDims={resultRef.current ? { width: resultRef.current.width, height: resultRef.current.height } : originalDims}
               />
 
               <div className="glass rounded-3xl p-5 md:p-6">
@@ -162,10 +208,11 @@ export default function App() {
 
               <button
                 onClick={() => {
+                  clearResult()
+                  if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current)
+                  originalUrlRef.current = null
                   setFile(null)
                   setImgEl(null)
-                  setResizedUrl(null)
-                  setResizedBlob(null)
                 }}
                 className="text-sm text-ink/50 dark:text-white/40 hover:text-indigo-500 underline underline-offset-4"
               >
@@ -182,9 +229,9 @@ export default function App() {
                 quality={quality}
                 onWidthChange={handleWidthChange}
                 onHeightChange={handleHeightChange}
-                onLockToggle={() => setLockRatio((l) => !l)}
-                onFormatChange={setFormat}
-                onQualityChange={setQuality}
+                onLockToggle={() => { clearResult(); setLockRatio((l) => !l) }}
+                onFormatChange={(value) => { clearResult(); setFormat(value) }}
+                onQualityChange={(value) => { clearResult(); setQuality(value) }}
               />
 
               <div className="glass rounded-3xl p-6 md:p-7 space-y-4">
@@ -204,12 +251,15 @@ export default function App() {
 
                 <button
                   onClick={handleResize}
-                  disabled={processing || width < 1 || height < 1}
+                  disabled={processing || !validDimensions(width, height)}
                   className="w-full py-3 rounded-xl font-semibold text-white bg-gradient-to-br from-indigo-500 to-cobalt-500 shadow-glass-lg hover:brightness-110 active:brightness-95 transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {processing ? 'Resizing…' : `Resize to ${width}\u00d7${height}`}
                 </button>
 
+                {!validDimensions(width, height) && (
+                  <p role="alert" className="text-xs text-rose-600">Enter whole-number dimensions from 1 to 16384, up to 268 megapixels.</p>
+                )}
                 {resizedBlob && (
                   <>
                     <div className="grid grid-cols-2 gap-3 text-sm">

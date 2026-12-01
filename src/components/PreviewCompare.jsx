@@ -1,9 +1,15 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect } from 'react'
 
 export default function PreviewCompare({ originalUrl, resizedUrl, originalDims, resizedDims }) {
   const [pos, setPos] = useState(50)
   const containerRef = useRef(null)
   const dragging = useRef(false)
+  const [containerWidth, setContainerWidth] = useState(0)
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setContainerWidth(entry.contentRect.width))
+    if (containerRef.current) observer.observe(containerRef.current)
+    return () => observer.disconnect()
+  }, [])
 
   const setFromClientX = (clientX) => {
     const rect = containerRef.current.getBoundingClientRect()
@@ -47,7 +53,7 @@ export default function PreviewCompare({ originalUrl, resizedUrl, originalDims, 
             src={resizedUrl}
             alt="Resized"
             className="absolute inset-0 h-full object-contain"
-            style={{ width: containerRef.current?.offsetWidth || '100%' }}
+            style={{ width: containerWidth || '100%' }}
             draggable={false}
           />
         </div>
