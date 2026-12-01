@@ -47,7 +47,7 @@ export default function UploadZone({ onFile, error }) {
       role="button"
       aria-label="Upload an image by dragging, clicking, or pasting"
       onClick={() => inputRef.current?.click()}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && inputRef.current?.click()}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click() } }}
       className={`grid-backdrop relative cursor-pointer rounded-3xl border-2 border-dashed transition-all duration-200 ${
         dragging
           ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-500/10 scale-[1.01]'
@@ -59,7 +59,8 @@ export default function UploadZone({ onFile, error }) {
         type="file"
         accept={ACCEPTED.join(',')}
         className="hidden"
-        onChange={(e) => handleFiles(e.target.files)}
+        tabIndex={-1}
+        onChange={(e) => { handleFiles(e.target.files); e.target.value = '' }}
       />
       <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-cobalt-500 flex items-center justify-center mb-5 shadow-glass-lg">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

@@ -32,7 +32,7 @@ export default function ResizePanel({
               step="1"
               value={width}
               onChange={(e) => onWidthChange(Number(e.target.value))}
-              className="mt-1 w-full rounded-xl border border-indigo-100 dark:border-white/10 bg-white/80 dark:bg-white/5 px-3 py-2 font-mono text-sm focus:border-indigo-400 outline-none"
+              className="studio-input mt-1 w-full font-mono text-sm"
             />
           </label>
           <label className="block">
@@ -44,12 +44,14 @@ export default function ResizePanel({
               step="1"
               value={height}
               onChange={(e) => onHeightChange(Number(e.target.value))}
-              className="mt-1 w-full rounded-xl border border-indigo-100 dark:border-white/10 bg-white/80 dark:bg-white/5 px-3 py-2 font-mono text-sm focus:border-indigo-400 outline-none"
+              className="studio-input mt-1 w-full font-mono text-sm"
             />
           </label>
         </div>
 
         <button
+          type="button"
+          aria-pressed={lockRatio}
           onClick={onLockToggle}
           className="mt-3 flex items-center gap-2 text-sm font-medium text-indigo-500 hover:text-indigo-600"
         >
@@ -72,6 +74,8 @@ export default function ResizePanel({
           {FORMATS.map((f) => (
             <button
               key={f.mime}
+              type="button"
+              aria-pressed={format.mime === f.mime}
               onClick={() => onFormatChange(f)}
               className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-all ${
                 format.mime === f.mime
@@ -92,6 +96,7 @@ export default function ResizePanel({
             <span className="text-xs font-mono text-indigo-500">{Math.round(quality * 100)}%</span>
           </div>
           <input
+            aria-label="Output quality"
             type="range"
             min="0.4"
             max="1"

@@ -1,43 +1,19 @@
-export default function Header({ dark, onToggleDark }) {
-  return (
-    <header className="relative z-10 flex items-center justify-between px-6 md:px-10 py-6">
-      <div className="flex items-center gap-2.5">
-        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-cobalt-500 flex items-center justify-center shadow-glass">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-            <path
-              d="M1 4h2M1 8h1M1 12h2M13 4h2M14 8h1M13 12h2M4 1v2M8 1v1M12 1v2M4 13v2M8 14v1M12 13v2"
-              stroke="white"
-              strokeWidth="1.4"
-              strokeLinecap="round"
-            />
-            <rect x="4.5" y="4.5" width="7" height="7" rx="1" stroke="white" strokeWidth="1.4" />
-          </svg>
-        </div>
-        <span className="font-display font-semibold text-lg tracking-tight">PixelFit</span>
-      </div>
+import { Aperture, ArrowRight, Menu } from 'lucide-react'
+import { Link, NavLink } from 'react-router-dom'
+import { useState } from 'react'
+import { tools } from '../utils/tools'
 
-      <button
-        onClick={onToggleDark}
-        aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-        className="glass rounded-full px-3.5 py-2 text-sm font-medium flex items-center gap-2 hover:shadow-glass-lg transition-shadow"
-      >
-        {dark ? (
-          <>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-            </svg>
-            Light
-          </>
-        ) : (
-          <>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21 12.8A9 9 0 1111.2 3 7.2 7.2 0 0021 12.8z" />
-            </svg>
-            Dark
-          </>
-        )}
-      </button>
-    </header>
-  )
+export default function Header({ theme, onThemeChange }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  return <header className="border-b border-slate-200/80 bg-white/90 dark:border-slate-800 dark:bg-slate-950/90">
+    <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
+      <Link to="/" className="flex shrink-0 items-center gap-2.5 font-display text-lg font-semibold tracking-tight text-slate-950 dark:text-white" aria-label="PixelFit Studio home">
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white"><Aperture size={21} strokeWidth={2} /></span>
+        <span>PixelFit <span className="text-indigo-600 dark:text-indigo-400">Studio</span></span>
+      </Link>
+      <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300 md:flex" aria-label="Main navigation"><Link to="/#tools" className="hover:text-indigo-600">Tools</Link><NavLink to="/resize" className={({ isActive }) => isActive ? 'text-indigo-600 dark:text-indigo-400' : 'hover:text-indigo-600'}>Resize</NavLink><Link to="/#how-it-works" className="hover:text-indigo-600">How it works</Link><Link to="/#privacy" className="hover:text-indigo-600">Privacy</Link></nav>
+      <div className="flex items-center gap-2"><label className="theme-control"><span className="sr-only">Appearance</span><select aria-label="Appearance" value={theme} onChange={event => onThemeChange(event.target.value)}><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></label><Link to="/resize" className="studio-button hidden items-center gap-1.5 sm:inline-flex">Open editor <ArrowRight size={15} /></Link><button type="button" className="studio-icon-button md:hidden" onClick={() => setMenuOpen(open => !open)} aria-label="Toggle navigation" aria-expanded={menuOpen} aria-controls="mobile-navigation"><Menu size={21} /></button></div>
+    </div>
+    {menuOpen && <nav id="mobile-navigation" aria-label="Mobile navigation" className="border-t border-slate-200 px-5 py-4 dark:border-slate-800 md:hidden"><div className="mx-auto grid max-w-6xl grid-cols-2 gap-2"><Link to="/" onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-2 text-sm font-medium">Home</Link><Link to="/#tools" onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-2 text-sm font-medium">All tools</Link>{tools.map(tool => <NavLink key={tool.path} to={tool.path} onClick={() => setMenuOpen(false)} className={({ isActive }) => `rounded-lg px-3 py-2 text-sm ${isActive ? 'bg-indigo-50 font-semibold text-indigo-600 dark:bg-indigo-400/10' : 'text-slate-600 dark:text-slate-300'}`}>{tool.name}</NavLink>)}</div></nav>}
+  </header>
 }

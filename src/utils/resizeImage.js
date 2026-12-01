@@ -4,7 +4,10 @@ export function loadImage(file) {
     const url = URL.createObjectURL(file)
     const img = new Image()
     img.onload = () => resolve({ img, url })
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read this image. It may be corrupted or an unsupported format.')) }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('Could not read this image. It may be corrupted or an unsupported format.'))
+    }
     img.src = url
   })
 }
@@ -14,8 +17,14 @@ export const validDimensions = (width, height) => [width, height].every(value =>
 // Resizes an image via <canvas> and returns a blob + object URL in the requested format.
 export function resizeToBlob({ img, width, height, mimeType = 'image/png', quality = 0.92 }) {
   return new Promise((resolve, reject) => {
-    if (!validDimensions(width, height)) return reject(new Error('Dimensions must be whole numbers from 1 to 16384.'))
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) return reject(new Error('Unsupported output format.'))
+    if (!validDimensions(width, height)) {
+      reject(new Error('Enter valid whole-number dimensions from 1 to 16384.'))
+      return
+    }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) {
+      reject(new Error('Unsupported output format.'))
+      return
+    }
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
@@ -41,7 +50,10 @@ export function resizeToBlob({ img, width, height, mimeType = 'image/png', quali
           reject(new Error('Resize failed while encoding the output image.'))
           return
         }
-        if (blob.type !== mimeType) return reject(new Error('This browser cannot export the selected format.'))
+        if (blob.type !== mimeType) {
+          reject(new Error('This browser cannot export the selected format.'))
+          return
+        }
         resolve({ blob, url: URL.createObjectURL(blob) })
       },
       mimeType,
