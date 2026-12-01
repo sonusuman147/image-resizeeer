@@ -15,12 +15,13 @@ function encode(canvas, mime, quality) {
   })
 }
 
-export async function compressImage({ img, mime, quality = 0.85, targetBytes, minQuality = 0.4, reduceDimensions = false, minScale = 0.5 }) {
+export async function compressImage({ img, mime, quality = 0.85, targetBytes, minQuality = 0.4, maxQuality = 1, reduceDimensions = false, minScale = 0.5 }) {
   if (!OUTPUT_FORMATS.some(format => format.mime === mime)) throw new Error('Choose a supported output format.')
   if (!validDimensions(img.naturalWidth, img.naturalHeight)) throw new Error('The source image is too large for browser processing.')
   if (!Number.isFinite(quality) || quality < 0.01 || quality > 1) throw new Error('Choose a quality between 1% and 100%.')
   if (targetBytes !== undefined && (!Number.isFinite(targetBytes) || targetBytes < 1)) throw new Error('Enter a target size above zero.')
   if (targetBytes !== undefined && (!Number.isFinite(minQuality) || minQuality < 0.01 || minQuality > 1)) throw new Error('Choose a valid minimum quality.')
+  if (targetBytes !== undefined && (!Number.isFinite(maxQuality) || maxQuality < minQuality || maxQuality > 1)) throw new Error('Choose a valid maximum quality.')
   if (reduceDimensions && (!Number.isFinite(minScale) || minScale < 0.1 || minScale > 1)) throw new Error('Choose a minimum dimension percentage from 10% to 100%.')
 
   const width = img.naturalWidth
@@ -60,7 +61,7 @@ export async function compressImage({ img, mime, quality = 0.85, targetBytes, mi
 
     let best = lowest
     let low = minQuality
-    let high = 1
+    let high = maxQuality
     for (let attempt = 0; attempt < 9; attempt++) {
       const middle = (low + high) / 2
       const candidate = await encode(canvas, mime, middle)
