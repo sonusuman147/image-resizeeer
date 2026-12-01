@@ -4,6 +4,10 @@ import Header from './components/Header'
 import StudioHome from './components/StudioHome'
 import ToolLayout from './components/ToolLayout'
 import ResizePage from './pages/ResizePage'
+import CompressPage from './pages/CompressPage'
+import CropPage from './pages/CropPage'
+import RotatePage from './pages/RotatePage'
+import ConvertPage from './pages/ConvertPage'
 import { tools } from './utils/tools'
 import { useTheme } from './hooks/useTheme'
 
@@ -25,7 +29,7 @@ function StudioApp() {
     <main id="main-content" tabIndex={-1}>
       <Routes>
         <Route path="/" element={<div className="mx-auto max-w-6xl px-5 sm:px-8"><StudioHome /></div>} />
-        {tools.map(tool => <Route key={tool.path} path={tool.path} element={<ToolLayout tool={tool}>{tool.available ? <ResizePage /> : null}</ToolLayout>} />)}
+        {tools.map(tool => <Route key={tool.path} path={tool.path} element={<ToolLayout tool={tool}>{tool.path === '/resize' ? <ResizePage /> : tool.path === '/compress' ? <CompressPage /> : tool.path === '/crop' ? <CropPage /> : tool.path === '/rotate' ? <RotatePage /> : tool.path === '/convert' ? <ConvertPage /> : null}</ToolLayout>} />)}
         <Route path="*" element={<div className="mx-auto max-w-6xl px-5 py-24 sm:px-8"><h1 className="studio-heading">Page not found</h1><Link to="/" className="mt-5 inline-block text-indigo-600">Back to home</Link></div>} />
       </Routes>
     </main>

@@ -4,6 +4,7 @@ import PresetGrid from '../components/PresetGrid'
 import ResizePanel, { FORMATS } from '../components/ResizePanel'
 import PreviewCompare from '../components/PreviewCompare'
 import { loadImage, resizeToBlob, formatBytes, downloadBlob, validDimensions } from '../utils/resizeImage'
+import { fromPixels, toPixels } from '../utils/resizeSettings'
 
 export default function ResizePage() {
   const generation = useRef(0)
@@ -13,6 +14,7 @@ export default function ResizePage() {
   const errorTimer = useRef(null)
   const originalObjectUrl = useRef(null)
   const resizedObjectUrl = useRef(null)
+  const previewObjectUrl = useRef(null)
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -22,6 +24,7 @@ export default function ResizePage() {
     clearTimeout(errorTimer.current)
     if (originalObjectUrl.current) URL.revokeObjectURL(originalObjectUrl.current)
     if (resizedObjectUrl.current) URL.revokeObjectURL(resizedObjectUrl.current)
+    if (previewObjectUrl.current) URL.revokeObjectURL(previewObjectUrl.current)
     }
   }, [])
   const [file, setFile] = useState(null)
@@ -33,6 +36,11 @@ export default function ResizePage() {
   const [width, setWidth] = useState(0)
   const [height, setHeight] = useState(0)
   const [lockRatio, setLockRatio] = useState(true)
+  const [unit, setUnit] = useState('px')
+  const [dpi, setDpi] = useState('300')
+  const [mode, setMode] = useState('fit')
+  const [background, setBackground] = useState('#ffffff')
+  const [previewUrl, setPreviewUrl] = useState(null)
   const [format, setFormat] = useState(FORMATS[0])
   const [quality, setQuality] = useState(0.9)
   const [activePreset, setActivePreset] = useState(null)
@@ -44,6 +52,38 @@ export default function ResizePage() {
   const [renameValue, setRenameValue] = useState('resized-image')
 
   const ratio = originalDims.width && originalDims.height ? originalDims.width / originalDims.height : 1
+  const validDpi = Number.isInteger(Number(dpi)) && Number(dpi) >= 1 && Number(dpi) <= 1200
+  const settingsValid = validDimensions(width, height) && validDpi
+  const displayedWidth = fromPixels(width, unit, Number(dpi), originalDims.width)
+  const displayedHeight = fromPixels(height, unit, Number(dpi), originalDims.height)
+
+  useEffect(() => {
+    if (!imgEl || !settingsValid) {
+      if (previewObjectUrl.current) URL.revokeObjectURL(previewObjectUrl.current)
+      previewObjectUrl.current = null
+      setPreviewUrl(null)
+      return
+    }
+    if (previewObjectUrl.current) URL.revokeObjectURL(previewObjectUrl.current)
+    previewObjectUrl.current = null
+    setPreviewUrl(null)
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const scale = Math.min(1, 1024 / Math.max(width, height))
+        const previewWidth = Math.max(1, Math.round(width * scale))
+        const previewHeight = Math.max(1, Math.round(height * scale))
+        const { url } = await resizeToBlob({ img: imgEl, width: previewWidth, height: previewHeight, mode, background, mimeType: format.mime, quality })
+        if (cancelled) { URL.revokeObjectURL(url); return }
+        if (previewObjectUrl.current) URL.revokeObjectURL(previewObjectUrl.current)
+        previewObjectUrl.current = url
+        setPreviewUrl(url)
+      } catch {
+        if (!cancelled) setPreviewUrl(null)
+      }
+    }, 200)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [imgEl, width, height, mode, background, format, quality, settingsValid])
 
   function clearResult() {
     generation.current++
@@ -91,29 +131,45 @@ export default function ResizePage() {
     toastTimer.current = setTimeout(() => setToast(null), 3000)
   }
 
-  function handleWidthChange(w) {
+  function handleDimensionChange(axis, value) {
     clearResult()
     setActivePreset(null)
-    setWidth(w)
-    if (lockRatio && ratio) setHeight(w ? Math.max(1, Math.round(w / ratio)) : 0)
-  }
-
-  function handleHeightChange(h) {
-    clearResult()
-    setActivePreset(null)
-    setHeight(h)
-    if (lockRatio && ratio) setWidth(h ? Math.max(1, Math.round(h * ratio)) : 0)
+    const source = axis === 'width' ? originalDims.width : originalDims.height
+    const next = toPixels(value, unit, Number(dpi), source)
+    if (axis === 'width') {
+      setWidth(next)
+      if (lockRatio) setHeight(next ? Math.max(1, Math.round(next / ratio)) : 0)
+    } else {
+      setHeight(next)
+      if (lockRatio) setWidth(next ? Math.max(1, Math.round(next * ratio)) : 0)
+    }
   }
 
   function handlePresetSelect(preset) {
     clearResult()
     setActivePreset(preset)
+    setUnit('px')
     setWidth(preset.width)
     setHeight(preset.height)
   }
 
+  function resetSettings() {
+    clearResult()
+    setWidth(originalDims.width)
+    setHeight(originalDims.height)
+    setUnit('px')
+    setDpi('300')
+    setMode('fit')
+    setBackground('#ffffff')
+    setLockRatio(true)
+    setFormat(FORMATS[0])
+    setQuality(0.9)
+    setActivePreset(null)
+    setRenameValue(file?.name.replace(/\.[^/.]+$/, '') + '-resized')
+  }
+
   async function handleResize() {
-    if (!imgEl || !validDimensions(width, height)) return
+    if (!imgEl || !settingsValid) return
     const request = ++generation.current
     setProcessing(true)
     try {
@@ -123,6 +179,8 @@ export default function ResizePage() {
         height,
         mimeType: format.mime,
         quality,
+        mode,
+        background,
       })
       if (!mounted.current || request !== generation.current) { URL.revokeObjectURL(url); return }
       if (resizedObjectUrl.current) URL.revokeObjectURL(resizedObjectUrl.current)
@@ -157,9 +215,9 @@ export default function ResizePage() {
             <div className="md:col-span-3 space-y-6">
               <PreviewCompare
                 originalUrl={originalUrl}
-                resizedUrl={resizedUrl || originalUrl}
+                resizedUrl={resizedUrl || previewUrl || originalUrl}
                 originalDims={originalDims}
-                resizedDims={result.current ? { width: result.current.width, height: result.current.height } : originalDims}
+                resizedDims={settingsValid ? { width, height } : originalDims}
               />
 
               <div className="glass rounded-3xl p-5 md:p-6">
@@ -187,16 +245,32 @@ export default function ResizePage() {
 
             <div className="md:col-span-2 space-y-6">
               <ResizePanel
-                width={width}
-                height={height}
+                width={displayedWidth}
+                height={displayedHeight}
+                unit={unit}
+                dpi={dpi}
                 lockRatio={lockRatio}
+                mode={mode}
+                background={background}
                 format={format}
                 quality={quality}
-                onWidthChange={handleWidthChange}
-                onHeightChange={handleHeightChange}
-                onLockToggle={() => { clearResult(); setLockRatio((l) => !l) }}
-                onFormatChange={(value) => { clearResult(); setFormat(value) }}
-                onQualityChange={(value) => { clearResult(); setQuality(value) }}
+                onWidthChange={value => handleDimensionChange('width', value)}
+                onHeightChange={value => handleDimensionChange('height', value)}
+                onUnitChange={value => { clearResult(); setUnit(value) }}
+                onDpiChange={value => {
+                  clearResult()
+                  if (['in', 'cm', 'mm'].includes(unit) && Number(value) >= 1 && Number(value) <= 1200) {
+                    setWidth(toPixels(displayedWidth, unit, Number(value), originalDims.width))
+                    setHeight(toPixels(displayedHeight, unit, Number(value), originalDims.height))
+                  }
+                  setDpi(value)
+                }}
+                onLockToggle={() => { clearResult(); setLockRatio(value => !value) }}
+                onModeChange={value => { clearResult(); setMode(value) }}
+                onBackgroundChange={value => { clearResult(); setBackground(value) }}
+                onFormatChange={value => { clearResult(); setFormat(value) }}
+                onQualityChange={value => { clearResult(); setQuality(value) }}
+                onReset={resetSettings}
               />
 
               <div className="glass rounded-3xl p-6 md:p-7 space-y-4">
@@ -216,12 +290,14 @@ export default function ResizePage() {
 
                 <button
                   onClick={handleResize}
-                  disabled={processing || !validDimensions(width, height)}
+                  disabled={processing || !settingsValid}
                   className="w-full py-3 rounded-xl font-semibold text-white bg-gradient-to-br from-indigo-500 to-cobalt-500 shadow-glass-lg hover:brightness-110 active:brightness-95 transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {processing ? 'Resizing…' : `Resize to ${width}\u00d7${height}`}
                 </button>
 
+                {!settingsValid && <p role="alert" className="text-xs text-rose-600">Use dimensions from 1 to 16384 pixels and a DPI from 1 to 1200.</p>}
+                {settingsValid && <p className="text-xs text-slate-500 dark:text-slate-400">Output canvas: {width} × {height} px</p>}
                 {resizedBlob && (
                   <>
                     <div className="grid grid-cols-2 gap-3 text-sm">
