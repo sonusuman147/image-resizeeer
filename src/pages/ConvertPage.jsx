@@ -112,7 +112,7 @@ export default function ConvertPage() {
         </div>
         <button type="button" onClick={removeFile} className="text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">Choose a different image</button>
       </div>
-      <div className="space-y-5 lg:col-span-2">
+      <div data-editing-panel className="space-y-5 lg:col-span-2">
         <div className="studio-card space-y-5 p-5">
           <h2 className="font-display text-lg font-semibold">Export settings</h2>
           <label className="block text-sm font-medium">Output format<select value={format.extension} onChange={event => { clearOutput(); setFormat(CONVERT_FORMATS.find(item => item.extension === event.target.value)) }} className="studio-input mt-2 w-full">{CONVERT_FORMATS.map(item => <option key={item.extension} value={item.extension} disabled={supported[item.extension] !== true}>{item.label}{supported[item.extension] === false ? ' · unavailable' : ''}</option>)}</select></label>

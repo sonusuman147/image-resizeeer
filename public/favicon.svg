@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="PixelFit Studio">
+  <rect width="64" height="64" rx="16" fill="#4f46e5"/>
+  <circle cx="32" cy="32" r="19" fill="none" stroke="white" stroke-width="5"/>
+  <circle cx="32" cy="32" r="6" fill="white"/>
+  <path d="M32 13v10M49 23l-9 5M49 41l-9-5M32 51V41M15 41l9-5M15 23l9 5" stroke="white" stroke-width="4" stroke-linecap="round"/>
+</svg>

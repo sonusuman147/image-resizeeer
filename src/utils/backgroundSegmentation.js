@@ -3,7 +3,7 @@ export async function segmentPerson(bitmap, onProgress = () => {}, signal) {
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
   onProgress({ phase: 'Loading inference runtime', percent: 0 })
   const assetBase = `${import.meta.env.BASE_URL}ai/`
-  const wasm = await FilesetResolver.forVisionTasks(new URL(assetBase, globalThis.location.origin).href)
+  const wasm = await FilesetResolver.forVisionTasks(new URL(assetBase, globalThis.location.origin).href.replace(/\/$/, ''))
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
   onProgress({ phase: 'Downloading person segmentation model', percent: 0 })
   const response = await fetch(new URL(`${assetBase}selfie_segmenter.tflite`, globalThis.location.origin), { signal })

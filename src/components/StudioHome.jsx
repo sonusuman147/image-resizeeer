@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, Download, LockKeyhole, SlidersHorizontal, UploadCloud } from 'lucide-react'
 import ToolDirectory from './ToolDirectory'
+import RecentTools from './RecentTools'
 
 const questions = [
   { question: 'Are my images uploaded?', answer: 'No. Your image is processed in your browser and never sent to a PixelFit server.' },
@@ -23,11 +24,12 @@ export default function StudioHome() {
       </section>
 
       <ToolDirectory />
+      <RecentTools />
 
       <section id="privacy" className="scroll-mt-24 rounded-3xl border border-indigo-100 bg-indigo-50/70 px-6 py-10 dark:border-indigo-400/20 dark:bg-indigo-400/5 sm:px-10 sm:py-12">
         <div className="flex max-w-2xl items-start gap-5">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 dark:bg-indigo-400/10 dark:text-indigo-300"><LockKeyhole size={23} /></span>
-          <div><p className="studio-eyebrow">Private by design</p><h2 className="studio-heading mt-2">Your images stay yours.</h2><p className="studio-copy mt-3">Processing happens on your device. Your files stay in this browser tab and are cleared when you close it.</p></div>
+          <div><p className="studio-eyebrow">Private by design</p><h2 className="studio-heading mt-2">Your images stay yours.</h2><p className="studio-copy mt-3">Processing happens on your device. Recent tools and download details stay in local browser storage, which you can clear. Image content is saved only if you opt in on the History page.</p></div>
         </div>
       </section>
 
