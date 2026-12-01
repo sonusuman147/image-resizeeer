@@ -28,6 +28,8 @@ export default function ResizePanel({
             <input
               type="number"
               min="1"
+              max="16384"
+              step="1"
               value={width}
               onChange={(e) => onWidthChange(Number(e.target.value))}
               className="studio-input mt-1 w-full font-mono text-sm"
@@ -38,6 +40,8 @@ export default function ResizePanel({
             <input
               type="number"
               min="1"
+              max="16384"
+              step="1"
               value={height}
               onChange={(e) => onHeightChange(Number(e.target.value))}
               className="studio-input mt-1 w-full font-mono text-sm"
