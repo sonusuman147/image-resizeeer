@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PixelFit — Resize images in your browser</title>
+    <script>
+      (() => {
+        let theme = 'system'
+        try { theme = localStorage.getItem('pixelfit-theme') || 'system' } catch { /* Storage may be unavailable. */ }
+        const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.classList.toggle('dark', dark)
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+      })()
+    </script>
+    <title>PixelFit Studio — Image editing in your browser</title>
     <meta
       name="description"
       content="Resize images instantly to exact dimensions or social-media presets. Everything runs locally in your browser — nothing is uploaded."

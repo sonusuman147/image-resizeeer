@@ -7,7 +7,7 @@ html {
 }
 
 body {
-  @apply font-body bg-paper text-ink dark:bg-[#0E0C1E] dark:text-[#EDEBFA];
+  @apply font-body bg-[#fafbfe] text-slate-900 dark:bg-slate-950 dark:text-slate-100;
   font-feature-settings: 'ss01';
 }
 
@@ -73,4 +73,90 @@ input:focus-visible,
 ::-webkit-scrollbar-thumb {
   background: rgba(91, 76, 230, 0.35);
   border-radius: 999px;
+}
+
+.studio-button {
+  @apply rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-indigo-700;
+}
+.studio-card {
+  @apply rounded-2xl border border-slate-200 bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:hover:border-indigo-500/50;
+}
+.studio-heading {
+  @apply font-display text-2xl font-semibold tracking-tight text-slate-950 dark:text-white sm:text-3xl;
+}
+.studio-eyebrow {
+  @apply text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600 dark:text-indigo-400;
+}
+.studio-copy {
+  @apply text-sm leading-7 text-slate-600 dark:text-slate-300;
+}
+
+:root {
+  --pf-page: #fafbfe;
+  --pf-surface: #ffffff;
+  --pf-surface-muted: #f5f7fc;
+  --pf-text: #172033;
+  --pf-muted: #526078;
+  --pf-border: #dce3ef;
+  --pf-accent: #4f46e5;
+  --pf-accent-hover: #4338ca;
+  --pf-ring: #4338ca;
+}
+
+.dark {
+  --pf-page: #020617;
+  --pf-surface: #0f172a;
+  --pf-surface-muted: #1e293b;
+  --pf-text: #f8fafc;
+  --pf-muted: #cbd5e1;
+  --pf-border: #475569;
+  --pf-accent: #818cf8;
+  --pf-accent-hover: #a5b4fc;
+  --pf-ring: #a5b4fc;
+}
+
+body { background: var(--pf-page); color: var(--pf-text); }
+.glass { background: var(--pf-surface); border-color: var(--pf-border); }
+.studio-card { background: var(--pf-surface); border-color: var(--pf-border); }
+.studio-button { background: #4f46e5; color: white; }
+.studio-button:hover { background: #4338ca; }
+.studio-input, .theme-control select {
+  min-height: 2.75rem;
+  border: 1px solid var(--pf-border);
+  border-radius: 0.75rem;
+  background: var(--pf-surface);
+  color: var(--pf-text);
+  padding: 0.5rem 0.75rem;
+}
+.theme-control select { font-size: 0.875rem; cursor: pointer; max-width: 6.8rem; }
+.studio-icon-button {
+  width: 2.75rem;
+  height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.75rem;
+  color: var(--pf-text);
+}
+.studio-icon-button:hover { background: var(--pf-surface-muted); }
+.studio-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  border: 1px solid var(--pf-border);
+  border-radius: 1rem;
+  background: var(--pf-surface);
+  color: var(--pf-text);
+  padding: 1.5rem;
+  box-shadow: 0 20px 50px rgb(15 23 42 / 0.2);
+}
+.studio-dialog::backdrop { background: rgb(15 23 42 / 0.65); }
+.skip-link { position: fixed; top: 0.75rem; left: 0.75rem; z-index: 100; transform: translateY(-200%); border-radius: 0.5rem; background: var(--pf-surface); color: var(--pf-text); padding: 0.75rem 1rem; }
+.skip-link:focus { transform: translateY(0); }
+:where(a, button, input, select, summary, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--pf-ring);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .studio-card { transform: none !important; }
 }

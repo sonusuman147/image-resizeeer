@@ -1,0 +1,256 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import UploadZone from '../components/UploadZone'
+import PresetGrid from '../components/PresetGrid'
+import ResizePanel, { FORMATS } from '../components/ResizePanel'
+import PreviewCompare from '../components/PreviewCompare'
+import { loadImage, resizeToBlob, formatBytes, downloadBlob, validDimensions } from '../utils/resizeImage'
+
+export default function ResizePage() {
+  const generation = useRef(0)
+  const mounted = useRef(true)
+  const result = useRef(null)
+  const toastTimer = useRef(null)
+  const errorTimer = useRef(null)
+  const originalObjectUrl = useRef(null)
+  const resizedObjectUrl = useRef(null)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+    mounted.current = false
+    generation.current++
+    clearTimeout(toastTimer.current)
+    clearTimeout(errorTimer.current)
+    if (originalObjectUrl.current) URL.revokeObjectURL(originalObjectUrl.current)
+    if (resizedObjectUrl.current) URL.revokeObjectURL(resizedObjectUrl.current)
+    }
+  }, [])
+  const [file, setFile] = useState(null)
+  const [uploadError, setUploadError] = useState(null)
+  const [imgEl, setImgEl] = useState(null)
+  const [originalUrl, setOriginalUrl] = useState(null)
+  const [originalDims, setOriginalDims] = useState({ width: 0, height: 0 })
+
+  const [width, setWidth] = useState(0)
+  const [height, setHeight] = useState(0)
+  const [lockRatio, setLockRatio] = useState(true)
+  const [format, setFormat] = useState(FORMATS[0])
+  const [quality, setQuality] = useState(0.9)
+  const [activePreset, setActivePreset] = useState(null)
+
+  const [resizedUrl, setResizedUrl] = useState(null)
+  const [resizedBlob, setResizedBlob] = useState(null)
+  const [processing, setProcessing] = useState(false)
+  const [toast, setToast] = useState(null)
+  const [renameValue, setRenameValue] = useState('resized-image')
+
+  const ratio = originalDims.width && originalDims.height ? originalDims.width / originalDims.height : 1
+
+  function clearResult() {
+    generation.current++
+    if (resizedObjectUrl.current) URL.revokeObjectURL(resizedObjectUrl.current)
+    resizedObjectUrl.current = null
+    result.current = null
+    setResizedBlob(null)
+    setResizedUrl(null)
+    setProcessing(false)
+  }
+
+  async function handleFile(f, error) {
+    if (error) {
+      setUploadError(error)
+      clearTimeout(errorTimer.current)
+      errorTimer.current = setTimeout(() => setUploadError(null), 4000)
+      return
+    }
+    const request = ++generation.current
+    try {
+      const { img, url } = await loadImage(f)
+      if (!mounted.current || request !== generation.current) { URL.revokeObjectURL(url); return }
+      if (originalObjectUrl.current) URL.revokeObjectURL(originalObjectUrl.current)
+      clearResult()
+      originalObjectUrl.current = url
+      resizedObjectUrl.current = null
+      setUploadError(null)
+      setFile(f)
+      setImgEl(img)
+      setOriginalUrl(url)
+      setOriginalDims({ width: img.naturalWidth, height: img.naturalHeight })
+      setWidth(img.naturalWidth)
+      setHeight(img.naturalHeight)
+      setActivePreset(null)
+      setRenameValue(f.name.replace(/\.[^/.]+$/, '') + '-resized')
+      showToast(`Loaded ${f.name}`, 'success')
+    } catch (e) {
+      if (mounted.current && request === generation.current) showToast(e.message, 'error')
+    }
+  }
+
+  function showToast(message, kind = 'success') {
+    clearTimeout(toastTimer.current)
+    setToast({ message, kind })
+    toastTimer.current = setTimeout(() => setToast(null), 3000)
+  }
+
+  function handleWidthChange(w) {
+    clearResult()
+    setActivePreset(null)
+    setWidth(w)
+    if (lockRatio && ratio) setHeight(w ? Math.max(1, Math.round(w / ratio)) : 0)
+  }
+
+  function handleHeightChange(h) {
+    clearResult()
+    setActivePreset(null)
+    setHeight(h)
+    if (lockRatio && ratio) setWidth(h ? Math.max(1, Math.round(h * ratio)) : 0)
+  }
+
+  function handlePresetSelect(preset) {
+    clearResult()
+    setActivePreset(preset)
+    setWidth(preset.width)
+    setHeight(preset.height)
+  }
+
+  async function handleResize() {
+    if (!imgEl || !validDimensions(width, height)) return
+    const request = ++generation.current
+    setProcessing(true)
+    try {
+      const { blob, url } = await resizeToBlob({
+        img: imgEl,
+        width,
+        height,
+        mimeType: format.mime,
+        quality,
+      })
+      if (!mounted.current || request !== generation.current) { URL.revokeObjectURL(url); return }
+      if (resizedObjectUrl.current) URL.revokeObjectURL(resizedObjectUrl.current)
+      resizedObjectUrl.current = url
+      result.current = { blob, format, width, height }
+      setResizedBlob(blob)
+      setResizedUrl(url)
+      showToast('Image resized', 'success')
+    } catch (e) {
+      if (mounted.current && request === generation.current) showToast(e.message, 'error')
+    } finally {
+      if (mounted.current && request === generation.current) setProcessing(false)
+    }
+  }
+
+  function handleDownload() {
+    if (!result.current) return
+    downloadBlob(result.current.blob, `${renameValue || 'resized-image'}.${result.current.format.ext}`)
+    showToast('Download started', 'success')
+  }
+
+  const spaceSaved = useMemo(() => {
+    if (!file || !resizedBlob) return null
+    const diff = file.size - resizedBlob.size
+    const pct = file.size ? (diff / file.size) * 100 : 0
+    return { diff, pct }
+  }, [file, resizedBlob])
+
+  return <>
+    {!imgEl ? <UploadZone onFile={handleFile} error={uploadError} /> : (
+          <div id="editor" className="grid scroll-mt-24 gap-6 md:grid-cols-5">
+            <div className="md:col-span-3 space-y-6">
+              <PreviewCompare
+                originalUrl={originalUrl}
+                resizedUrl={resizedUrl || originalUrl}
+                originalDims={originalDims}
+                resizedDims={result.current ? { width: result.current.width, height: result.current.height } : originalDims}
+              />
+
+              <div className="glass rounded-3xl p-5 md:p-6">
+                <p className="text-xs font-mono uppercase tracking-wider text-ink/40 dark:text-white/30 mb-3">
+                  Presets
+                </p>
+                <PresetGrid activePreset={activePreset} onSelect={handlePresetSelect} />
+              </div>
+
+              <button
+                onClick={() => {
+                  if (originalObjectUrl.current) URL.revokeObjectURL(originalObjectUrl.current)
+                  clearResult()
+                  originalObjectUrl.current = null
+                  setFile(null)
+                  setImgEl(null)
+                  setResizedUrl(null)
+                  setResizedBlob(null)
+                }}
+                className="text-sm text-ink/50 dark:text-white/40 hover:text-indigo-500 underline underline-offset-4"
+              >
+                Choose a different image
+              </button>
+            </div>
+
+            <div className="md:col-span-2 space-y-6">
+              <ResizePanel
+                width={width}
+                height={height}
+                lockRatio={lockRatio}
+                format={format}
+                quality={quality}
+                onWidthChange={handleWidthChange}
+                onHeightChange={handleHeightChange}
+                onLockToggle={() => { clearResult(); setLockRatio((l) => !l) }}
+                onFormatChange={(value) => { clearResult(); setFormat(value) }}
+                onQualityChange={(value) => { clearResult(); setQuality(value) }}
+              />
+
+              <div className="glass rounded-3xl p-6 md:p-7 space-y-4">
+                <label className="block">
+                  <span className="text-xs font-mono uppercase tracking-wider text-ink/40 dark:text-white/30">
+                    File name
+                  </span>
+                  <div className="mt-1 flex items-center rounded-xl border border-indigo-100 dark:border-white/10 bg-white/80 dark:bg-white/5 overflow-hidden focus-within:border-indigo-400">
+                    <input
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      className="flex-1 px-3 py-2 text-sm bg-transparent"
+                    />
+                    <span className="pr-3 text-sm text-ink/40 dark:text-white/30 font-mono">.{format.ext}</span>
+                  </div>
+                </label>
+
+                <button
+                  onClick={handleResize}
+                  disabled={processing || !validDimensions(width, height)}
+                  className="w-full py-3 rounded-xl font-semibold text-white bg-gradient-to-br from-indigo-500 to-cobalt-500 shadow-glass-lg hover:brightness-110 active:brightness-95 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {processing ? 'Resizing…' : `Resize to ${width}\u00d7${height}`}
+                </button>
+
+                {resizedBlob && (
+                  <>
+                    <div className="grid grid-cols-2 gap-3 text-sm">
+                      <div className="rounded-xl bg-white/60 dark:bg-white/5 px-3 py-2">
+                        <p className="text-xs text-ink/40 dark:text-white/30">Original</p>
+                        <p className="font-mono font-medium">{formatBytes(file.size)}</p>
+                      </div>
+                      <div className="rounded-xl bg-white/60 dark:bg-white/5 px-3 py-2">
+                        <p className="text-xs text-ink/40 dark:text-white/30">New size</p>
+                        <p className="font-mono font-medium text-indigo-500">{formatBytes(resizedBlob.size)}</p>
+                      </div>
+                    </div>
+                    {spaceSaved && spaceSaved.diff > 0 && (
+                      <p className="text-xs text-center text-emerald-600 dark:text-emerald-400 font-medium">
+                        {spaceSaved.pct.toFixed(0)}% smaller &middot; saved {formatBytes(spaceSaved.diff)}
+                      </p>
+                    )}
+                    <button
+                      onClick={handleDownload}
+                      className="w-full py-3 rounded-xl font-semibold border-2 border-indigo-500 text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition"
+                    >
+                      Download image
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+    )}
+    {toast && <div role="status" className={`fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-xl px-5 py-3 text-sm font-medium text-white ${toast.kind === 'error' ? 'bg-rose-500' : 'bg-indigo-600'}`}>{toast.message}</div>}
+  </>
+}

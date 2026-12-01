@@ -4,17 +4,30 @@ export function loadImage(file) {
     const url = URL.createObjectURL(file)
     const img = new Image()
     img.onload = () => resolve({ img, url })
-    img.onerror = () => reject(new Error('Could not read this image. It may be corrupted or an unsupported format.'))
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('Could not read this image. It may be corrupted or an unsupported format.'))
+    }
     img.src = url
   })
 }
 
+export const validDimensions = (width, height) => [width, height].every(value => Number.isSafeInteger(value) && value >= 1 && value <= 16384) && width * height <= 268435456
+
 // Resizes an image via <canvas> and returns a blob + object URL in the requested format.
 export function resizeToBlob({ img, width, height, mimeType = 'image/png', quality = 0.92 }) {
   return new Promise((resolve, reject) => {
+    if (!validDimensions(width, height)) {
+      reject(new Error('Enter valid whole-number dimensions from 1 to 16384.'))
+      return
+    }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) {
+      reject(new Error('Unsupported output format.'))
+      return
+    }
     const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(width))
-    canvas.height = Math.max(1, Math.round(height))
+    canvas.width = width
+    canvas.height = height
     const ctx = canvas.getContext('2d')
     if (!ctx) {
       reject(new Error('Canvas is not supported in this browser.'))
@@ -27,11 +40,18 @@ export function resizeToBlob({ img, width, height, mimeType = 'image/png', quali
     }
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight)
+    const drawWidth = img.naturalWidth * scale
+    const drawHeight = img.naturalHeight * scale
+    ctx.drawImage(img, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight)
     canvas.toBlob(
       (blob) => {
         if (!blob) {
           reject(new Error('Resize failed while encoding the output image.'))
+          return
+        }
+        if (blob.type !== mimeType) {
+          reject(new Error('This browser cannot export the selected format.'))
           return
         }
         resolve({ blob, url: URL.createObjectURL(blob) })
