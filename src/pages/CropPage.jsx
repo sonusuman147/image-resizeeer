@@ -139,7 +139,7 @@ export default function CropPage() {
         <div className="studio-card flex flex-wrap items-center justify-between gap-3 p-4 text-sm"><span>Original <strong className="font-mono">{image.naturalWidth} × {image.naturalHeight} px</strong></span><span>Output <strong className="font-mono">{dimensions.width} × {dimensions.height} px</strong></span></div>
         <button type="button" onClick={removeImage} className="text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">Choose a different image</button>
       </div>
-      <div className="space-y-5 lg:col-span-2">
+      <div data-editing-panel className="space-y-5 lg:col-span-2">
         <div className="studio-card space-y-5 p-5">
           <div className="flex items-center justify-between"><h2 className="font-display text-lg font-semibold">Crop settings</h2><button type="button" onClick={reset} className="text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">Reset</button></div>
           <label className="block text-sm font-medium">Aspect ratio<select value={ratioChoice} onChange={event => changeRatio(event.target.value)} disabled={circular} className="studio-input mt-2 w-full">{ratios.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>

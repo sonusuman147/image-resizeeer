@@ -121,7 +121,7 @@ export default function CompressPage() {
         </div>
         <button type="button" onClick={resetFile} className="text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">Choose a different image</button>
       </div>
-      <div className="studio-card space-y-5 p-5 lg:col-span-2">
+      <div data-editing-panel className="studio-card space-y-5 p-5 lg:col-span-2">
         <fieldset><legend className="mb-2 text-sm font-semibold">Compression method</legend><div className="flex gap-4 text-sm"><label className="flex items-center gap-2"><input type="radio" name="strategy" checked={strategy === 'target'} onChange={() => { clearOutput(); setStrategy('target') }} />Target size</label><label className="flex items-center gap-2"><input type="radio" name="strategy" checked={strategy === 'quality'} onChange={() => { clearOutput(); setStrategy('quality') }} />Quality</label></div></fieldset>
         {strategy === 'target' ? <>
           <label className="block text-sm font-medium">Target file size<div className="mt-2 flex gap-2"><input type="number" min="0.001" max={targetUnit === 'MB' ? '100' : '102400'} step="any" value={targetValue} onChange={event => { clearOutput(); setTargetValue(event.target.value) }} className="studio-input min-w-0 flex-1" /><select aria-label="Target size unit" value={targetUnit} onChange={event => { clearOutput(); setTargetUnit(event.target.value) }} className="studio-input"><option>KB</option><option>MB</option></select></div></label>

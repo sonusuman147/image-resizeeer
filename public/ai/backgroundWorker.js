@@ -4,7 +4,7 @@ self.onmessage = async ({ data }) => {
   try {
     self.postMessage({ type: 'progress', progress: { phase: 'Loading inference runtime', percent: null } })
     importScripts(`${assetBase}vision_bundle.js`)
-    const wasm = await Vision.FilesetResolver.forVisionTasks(assetBase)
+    const wasm = await Vision.FilesetResolver.forVisionTasks(assetBase.replace(/\/$/, ''))
     self.postMessage({ type: 'progress', progress: { phase: 'Downloading person segmentation model', percent: 0 } })
     const response = await fetch(`${assetBase}selfie_segmenter.tflite`)
     if (!response.ok) throw new Error(`Model download failed (${response.status}).`)

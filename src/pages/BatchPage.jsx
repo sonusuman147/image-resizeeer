@@ -187,7 +187,7 @@ export default function BatchPage() {
       <p className="font-display text-lg font-semibold">Drop images, click to browse, or paste</p><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">PNG, JPG, WebP, GIF, BMP, SVG · up to 50 files and 200 MB total</p>
     </div>
 
-    <div className="studio-card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
+    <div data-editing-panel className="studio-card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
       <h2 className="font-display text-lg font-semibold sm:col-span-2 lg:col-span-4">Settings for all images</h2>
       <label className="text-sm font-medium">Width (px)<input type="number" min="1" max="16384" step="1" placeholder="Original" value={settings.width} onChange={event => updateSettings('width', event.target.value)} disabled={processing} className="studio-input mt-2 w-full" /></label>
       <label className="text-sm font-medium">Height (px)<input type="number" min="1" max="16384" step="1" placeholder="Original" value={settings.height} onChange={event => updateSettings('height', event.target.value)} disabled={processing} className="studio-input mt-2 w-full" /></label>

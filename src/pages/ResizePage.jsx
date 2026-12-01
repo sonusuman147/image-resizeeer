@@ -243,7 +243,7 @@ export default function ResizePage() {
               </button>
             </div>
 
-            <div className="md:col-span-2 space-y-6">
+            <div data-editing-panel className="md:col-span-2 space-y-6">
               <ResizePanel
                 width={displayedWidth}
                 height={displayedHeight}
@@ -327,6 +327,6 @@ export default function ResizePage() {
             </div>
           </div>
     )}
-    {toast && <div role="status" className={`fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-xl px-5 py-3 text-sm font-medium text-white ${toast.kind === 'error' ? 'bg-rose-500' : 'bg-indigo-600'}`}>{toast.message}</div>}
+    {toast && <div role="status" className={`fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl px-5 py-3 text-sm font-medium text-white md:bottom-6 ${toast.kind === 'error' ? 'bg-rose-500' : 'bg-indigo-600'}`}>{toast.message}</div>}
   </>
 }

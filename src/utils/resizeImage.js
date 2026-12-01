@@ -1,6 +1,9 @@
+import { recordExport, rememberSourceFile } from './localHistory.js'
+
 // Loads a File into an HTMLImageElement.
 export function loadImage(file) {
   return new Promise((resolve, reject) => {
+    rememberSourceFile(file)
     const url = URL.createObjectURL(file)
     const img = new Image()
     img.onload = () => resolve({ img, url })
@@ -80,6 +83,7 @@ export function formatBytes(bytes) {
 }
 
 export function downloadBlob(blob, filename) {
+  recordExport(filename, blob)
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
