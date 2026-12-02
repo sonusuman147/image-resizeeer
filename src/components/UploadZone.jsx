@@ -45,7 +45,6 @@ export default function UploadZone({ onFile, error, acceptedTypes = ACCEPTED, su
       onPaste={onPaste}
       tabIndex={0}
       role="button"
-      aria-label="Upload an image by dragging, clicking, or pasting"
       onClick={() => inputRef.current?.click()}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click() } }}
       className={`grid-backdrop relative cursor-pointer rounded-3xl border-2 border-dashed transition-all duration-200 ${
@@ -71,7 +70,7 @@ export default function UploadZone({ onFile, error, acceptedTypes = ACCEPTED, su
       <p className="font-display font-semibold text-xl md:text-2xl">
         Drop an image, or <span className="text-indigo-500">click to browse</span>
       </p>
-      <p className="text-sm text-ink/50 dark:text-white/40 mt-2">
+      <p className="text-sm text-slate-600 dark:text-slate-300 mt-2">
         You can also paste an image from your clipboard &middot; {supportedLabel} &middot; up to 25MB
       </p>
       {error && (

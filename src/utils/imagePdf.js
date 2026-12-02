@@ -1,4 +1,5 @@
 import { validDimensions } from './resizeImage.js'
+import { safeFilename } from './safeFile.js'
 import { encodeCanvas } from './passportPhoto.js'
 
 export const PDF_PAPERS = { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4] }
@@ -62,5 +63,5 @@ export async function buildPdf(items, settings, onProgress = () => {}) {
 }
 
 export function safePdfName(value) {
-  return (value.trim().replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^\.+/, '').trim() || 'images') + '.pdf'
+  return safeFilename(String(value || '').trim().replace(/\.pdf$/i, ''), 'images') + '.pdf'
 }

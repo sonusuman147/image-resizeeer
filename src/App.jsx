@@ -1,45 +1,35 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { Clock3, Grid2X2, House, Maximize2 } from 'lucide-react'
 import Header from './components/Header'
 import PwaStatus from './components/PwaStatus'
+import SeoHead from './components/SeoHead'
 import StudioHome from './components/StudioHome'
 import ToolLayout from './components/ToolLayout'
-import ResizePage from './pages/ResizePage'
-import CompressPage from './pages/CompressPage'
-import CropPage from './pages/CropPage'
-import RotatePage from './pages/RotatePage'
-import ConvertPage from './pages/ConvertPage'
-import BatchPage from './pages/BatchPage'
-import PassportPhotoPage from './pages/PassportPhotoPage'
-import DocumentToolsPage from './pages/DocumentToolsPage'
-import ImageToPdfPage from './pages/ImageToPdfPage'
-import WatermarkPage from './pages/WatermarkPage'
-import PhotoEditorPage from './pages/PhotoEditorPage'
-import BackgroundRemoverPage from './pages/BackgroundRemoverPage'
-import MetadataPage from './pages/MetadataPage'
-import CollagePage from './pages/CollagePage'
-import HistoryPage from './pages/HistoryPage'
+import { infoPages } from './utils/infoPages'
 import { tools } from './utils/tools'
 import { useTheme } from './hooks/useTheme'
 import { recordToolVisit } from './utils/localHistory'
 
 const toolPages = {
-  '/resize': ResizePage,
-  '/compress': CompressPage,
-  '/crop': CropPage,
-  '/rotate': RotatePage,
-  '/convert': ConvertPage,
-  '/batch': BatchPage,
-  '/passport-photo': PassportPhotoPage,
-  '/document-tools': DocumentToolsPage,
-  '/image-to-pdf': ImageToPdfPage,
-  '/watermark': WatermarkPage,
-  '/photo-editor': PhotoEditorPage,
-  '/background-remover': BackgroundRemoverPage,
-  '/metadata': MetadataPage,
-  '/collage': CollagePage,
+  '/resize': lazy(() => import('./pages/ResizePage')),
+  '/compress': lazy(() => import('./pages/CompressPage')),
+  '/crop': lazy(() => import('./pages/CropPage')),
+  '/rotate': lazy(() => import('./pages/RotatePage')),
+  '/convert': lazy(() => import('./pages/ConvertPage')),
+  '/batch': lazy(() => import('./pages/BatchPage')),
+  '/passport-photo': lazy(() => import('./pages/PassportPhotoPage')),
+  '/document-tools': lazy(() => import('./pages/DocumentToolsPage')),
+  '/image-to-pdf': lazy(() => import('./pages/ImageToPdfPage')),
+  '/watermark': lazy(() => import('./pages/WatermarkPage')),
+  '/photo-editor': lazy(() => import('./pages/PhotoEditorPage')),
+  '/background-remover': lazy(() => import('./pages/BackgroundRemoverPage')),
+  '/metadata': lazy(() => import('./pages/MetadataPage')),
+  '/collage': lazy(() => import('./pages/CollagePage')),
 }
+
+const HistoryPage = lazy(() => import('./pages/HistoryPage'))
+const InformationPage = lazy(() => import('./pages/InformationPage'))
 
 function ScrollToLocation() {
   const { pathname, hash } = useLocation()
@@ -59,23 +49,27 @@ function TrackToolVisits() {
 function StudioApp() {
   const { theme, changeTheme } = useTheme()
   return <div id="top" className="min-h-screen bg-[#fafbfe] pb-16 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:pb-0">
+    <SeoHead />
     <ScrollToLocation />
     <TrackToolVisits />
     <a href="#main-content" className="skip-link">Skip to content</a>
     <Header theme={theme} onThemeChange={changeTheme} />
     <PwaStatus />
     <main id="main-content" tabIndex={-1}>
+      <Suspense fallback={<div role="status" className="mx-auto max-w-6xl px-5 py-20 text-sm text-slate-600 dark:text-slate-300">Loading workspace…</div>}>
       <Routes>
         <Route path="/" element={<div className="mx-auto max-w-6xl px-5 sm:px-8"><StudioHome /></div>} />
         <Route path="/history" element={<HistoryPage />} />
+        {Object.keys(infoPages).map(path => <Route key={path} path={path} element={<InformationPage path={path} />} />)}
         {tools.map(tool => {
           const Page = toolPages[tool.path]
           return <Route key={tool.path} path={tool.path} element={<ToolLayout tool={tool}>{Page ? <Page /> : null}</ToolLayout>} />
         })}
         <Route path="*" element={<div className="mx-auto max-w-6xl px-5 py-24 sm:px-8"><h1 className="studio-heading">Page not found</h1><Link to="/" className="mt-5 inline-block text-indigo-600">Back to home</Link></div>} />
       </Routes>
+      </Suspense>
     </main>
-    <footer className="border-t border-slate-200 dark:border-slate-800"><div className="mx-auto flex max-w-6xl flex-col gap-4 px-5 py-8 text-sm text-slate-500 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between sm:px-8"><Link to="/" className="font-semibold text-slate-800 dark:text-slate-200">PixelFit Studio</Link><nav className="flex flex-wrap gap-x-5 gap-y-2" aria-label="Footer navigation"><Link to="/#tools">Tools</Link><Link to="/history">History</Link><Link to="/#privacy">Privacy</Link><Link to="/#how-it-works">How it works</Link><Link to="/#faq">FAQ</Link></nav><span>Made for images that fit.</span></div></footer>
+    <footer className="border-t border-slate-200 dark:border-slate-800"><div className="mx-auto grid max-w-6xl gap-6 px-5 py-9 text-sm text-slate-500 dark:text-slate-400 sm:px-8 md:grid-cols-[1fr_2fr]"><div><Link to="/" className="font-semibold text-slate-800 dark:text-slate-200">PixelFit Studio</Link><p className="mt-2">Private image tools in your browser.</p></div><nav className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3" aria-label="Footer navigation"><Link to="/#tools">Tools</Link><Link to="/history">History</Link><Link to="/about">About Us</Link><Link to="/contact">Contact</Link><Link to="/privacy">Privacy Policy</Link><Link to="/terms">Terms of Use</Link><Link to="/faq">FAQ</Link><Link to="/help">Help &amp; Support</Link></nav></div></footer>
     <nav aria-label="Mobile quick navigation" className="mobile-bottom-nav md:hidden">{[["/", House, "Home"], ["/#tools", Grid2X2, "Tools"], ["/resize", Maximize2, "Resize"], ["/history", Clock3, "History"]].map(([path, Icon, label]) => <NavLink key={label} to={path} className={({ isActive }) => `mobile-bottom-link ${isActive && path !== '/#tools' ? 'mobile-bottom-link-active' : ''}`}><Icon size={20} aria-hidden="true" /><span>{label}</span></NavLink>)}</nav>
   </div>
 }

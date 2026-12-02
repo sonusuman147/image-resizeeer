@@ -1,0 +1,229 @@
+import { test, expect } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { readFile } from 'node:fs/promises'
+
+async function imageFile(page, name = 'sample.png', color = '#4f46e5') {
+  const base64 = await page.evaluate(colorValue => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 120; canvas.height = 80
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = colorValue; ctx.fillRect(0, 0, 120, 80)
+    ctx.fillStyle = '#fff'; ctx.fillRect(20, 15, 35, 35)
+    return canvas.toDataURL('image/png').split(',')[1]
+  }, color)
+  return { name, mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') }
+}
+
+function withTextMetadata(file) {
+  const original = file.buffer
+  const payload = Buffer.from('Comment\0private-location=51.50,-0.12')
+  const kind = Buffer.from('tEXt')
+  const chunk = Buffer.alloc(12 + payload.length)
+  chunk.writeUInt32BE(payload.length, 0)
+  kind.copy(chunk, 4)
+  payload.copy(chunk, 8)
+  let crc = 0xffffffff
+  for (const byte of Buffer.concat([kind, payload])) {
+    crc ^= byte
+    for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
+  }
+  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 8 + payload.length)
+  return { ...file, buffer: Buffer.concat([original.subarray(0, -12), chunk, original.subarray(-12)]) }
+}
+
+async function upload(page, file, selector = 'input[type=file]') {
+  await page.locator(selector).first().setInputFiles(file)
+}
+
+async function expectDownload(page, button, extension, signature) {
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()])
+  expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${extension}$`, 'i'))
+  const contents = await readFile(await download.path())
+  expect(contents.subarray(0, signature.length)).toEqual(Buffer.from(signature, 'binary'))
+  return download
+}
+
+test('navigation, themes, and mobile layouts stay usable', async ({ page }) => {
+  for (const width of [320, 375, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 850 })
+    for (const route of ['/', '/resize', '/help', '/privacy', '/batch']) {
+      await page.goto(route)
+      await expect(page.locator('main h1')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 2)
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 850 })
+  await page.goto('/')
+  await page.getByRole('combobox', { name: 'Appearance' }).selectOption('dark')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.reload()
+  await expect(page.getByRole('combobox', { name: 'Appearance' })).toHaveValue('dark')
+  await page.getByRole('combobox', { name: 'Appearance' }).selectOption('light')
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
+  await expect(page.getByRole('navigation', { name: 'Mobile quick navigation' })).toBeVisible()
+})
+
+test('image uploads reject unsupported, corrupt, oversized, and unsafe SVG files', async ({ page }) => {
+  await page.goto('/resize')
+  await upload(page, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') })
+  await expect(page.getByRole('alert')).toContainText('file type')
+  await upload(page, { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('broken') })
+  await expect(page.getByRole('alert')).toContainText('Could not read')
+  await upload(page, { name: 'too-large.png', mimeType: 'image/png', buffer: Buffer.alloc(25 * 1024 * 1024 + 1) })
+  await expect(page.getByRole('alert').filter({ hasText: 'over 25MB' })).toBeVisible()
+  await upload(page, { name: 'bad.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg><script>alert(1)</script>') })
+  await expect(page.getByRole('alert')).toContainText('malformed')
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><script>alert(1)</script><image href="https://example.invalid/private.png" width="80" height="60"/><rect width="80" height="60" fill="red"/></svg>')
+  await upload(page, { name: 'unsafe.svg', mimeType: 'image/svg+xml', buffer: svg })
+  await expect(page.getByRole('heading', { name: 'Resize settings' })).toBeVisible()
+  const sanitized = await page.evaluate(async () => {
+    const image = document.querySelector('img[alt="Original image"]') || document.querySelector('img[src^="blob:"]')
+    const response = await fetch(image.src)
+    return response.text()
+  })
+  expect(sanitized).not.toMatch(/<script|<image|example\.invalid/)
+})
+
+test('resize validates dimensions, clears old previews, and downloads the chosen format', async ({ page }) => {
+  await page.goto('/resize')
+  await upload(page, await imageFile(page, 'first.png'))
+  await expect(page.getByRole('heading', { name: 'Resize settings' })).toBeVisible()
+  await page.getByRole('spinbutton', { name: 'Width' }).fill('0')
+  await expect(page.getByRole('button', { name: /Resize to/ })).toBeDisabled()
+  await page.getByRole('spinbutton', { name: 'Width' }).fill('60')
+  await page.locator('label').filter({ has: page.locator('input[name=output-format][value="image/jpeg"]') }).click()
+  await page.getByRole('textbox', { name: /File name/ }).fill('../private\u202Egnp')
+  await page.getByRole('button', { name: /Resize to/ }).click()
+  const download = await expectDownload(page, page.getByRole('button', { name: 'Download image' }), 'jpg', '\xff\xd8')
+  expect(download.suggestedFilename()).not.toMatch(/[\\/\u202A-\u202E]/)
+  await page.getByRole('button', { name: 'Choose a different image' }).click()
+  await upload(page, await imageFile(page, 'second.png', '#16a34a'))
+  await expect(page.getByRole('heading', { name: 'Resize settings' })).toBeVisible()
+  await expect(page.getByText('second.png')).toBeVisible()
+})
+
+test('compress, crop, rotate, convert, and PDF exports work', async ({ page }) => {
+  const file = await (async () => { await page.goto('/compress'); return imageFile(page) })()
+  await upload(page, file)
+  await expect(page.getByRole('button', { name: 'Compress image' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Compress image' }).click()
+  await expectDownload(page, page.getByRole('button', { name: 'Download image' }), 'png', '\x89PNG')
+  await page.goto('/crop'); await upload(page, file)
+  await expectDownload(page, page.getByRole('button', { name: 'Download crop' }), 'png', '\x89PNG')
+  await page.goto('/rotate'); await upload(page, file)
+  await expectDownload(page, page.getByRole('button', { name: /Download/ }).last(), 'png', '\x89PNG')
+  await page.goto('/convert'); await upload(page, file)
+  await page.getByRole('button', { name: 'Convert image' }).click()
+  await expectDownload(page, page.getByRole('button', { name: 'Download image' }), 'png', '\x89PNG')
+  await page.goto('/image-to-pdf'); await upload(page, file)
+  await expectDownload(page, page.getByRole('button', { name: /Create|Download|Convert/ }).last(), 'pdf', '%PDF')
+})
+
+test('batch keeps a failed image visible and downloads valid results as ZIP', async ({ page }) => {
+  await page.goto('/batch')
+  const valid = await imageFile(page, 'good.png')
+  await upload(page, [valid, { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('bad') }])
+  await expect(page.getByText('broken.png')).toBeVisible()
+  await expect(page.getByText('Could not read this image. It may be corrupted or an unsupported format.')).toBeVisible()
+  await page.getByRole('button', { name: /Process 1 images/ }).click()
+  await expect(page.getByText('done', { exact: false })).toBeVisible()
+  await expectDownload(page, page.getByRole('button', { name: /Download All as ZIP/ }), 'zip', 'PK')
+})
+
+test('batch reports invalid global dimensions per image', async ({ page }) => {
+  await page.goto('/batch')
+  await upload(page, await imageFile(page))
+  await page.getByRole('spinbutton', { name: 'Width (px)' }).fill('-1')
+  await page.getByRole('button', { name: /Process 1 images/ }).click()
+  await expect(page.getByRole('alert')).toContainText('Width must be a positive whole number')
+  await expect(page.getByRole('button', { name: /Download All as ZIP/ })).toBeDisabled()
+})
+
+test('unsupported converter input is explained without a mislabeled download', async ({ page }) => {
+  await page.goto('/convert')
+  await upload(page, { name: 'unknown.heic', mimeType: 'image/heic', buffer: Buffer.from('not-heic-data') })
+  await expect(page.getByRole('alert')).toContainText('recognized image signature')
+  await expect(page.getByRole('button', { name: 'Convert image' })).toHaveCount(0)
+})
+
+test('metadata export removes an embedded private text chunk', async ({ page }) => {
+  await page.goto('/metadata')
+  const file = withTextMetadata(await imageFile(page, 'with-location.png'))
+  expect(file.buffer.includes(Buffer.from('private-location'))).toBe(true)
+  await upload(page, file)
+  await expect(page.getByText('TEXT: present')).toBeVisible()
+  const download = await expectDownload(page, page.getByRole('button', { name: 'Download clean image' }), 'png', '\x89PNG')
+  const clean = await readFile(await download.path())
+  expect(clean.includes(Buffer.from('private-location'))).toBe(false)
+  expect(clean.includes(Buffer.from('tEXt'))).toBe(false)
+  await expect(page.getByRole('status')).toContainText('Verified PNG output')
+})
+
+test('background remover loads its local model and exports a PNG', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/background-remover')
+  await upload(page, await imageFile(page, 'portrait.png'))
+  await page.getByRole('button', { name: 'Remove background' }).click()
+  await expect(page.getByRole('img', { name: 'Background removed preview' })).toBeVisible({ timeout: 90_000 })
+  await expectDownload(page, page.getByRole('button', { name: 'Download image' }), 'png', '\x89PNG')
+})
+
+test('the remaining image tools accept uploads and export usable files', async ({ page }) => {
+  await page.goto('/passport-photo')
+  const file = await imageFile(page, 'portrait.png')
+  const cases = [
+    ['/passport-photo', 'Download photo', 'jpg', '\xff\xd8'],
+    ['/watermark', 'Download image', 'png', '\x89PNG'],
+    ['/photo-editor', 'Download edited image', 'png', '\x89PNG'],
+    ['/collage', 'Download collage', 'png', '\x89PNG'],
+    ['/metadata', 'Download clean image', 'png', '\x89PNG'],
+  ]
+  for (const [route, label, extension, signature] of cases) {
+    await page.goto(route)
+    await upload(page, file)
+    await expect(page.getByRole('button', { name: label })).toBeEnabled()
+    await expectDownload(page, page.getByRole('button', { name: label }), extension, signature)
+  }
+  await page.goto('/document-tools')
+  await upload(page, file)
+  await page.getByRole('button', { name: 'Process image' }).click()
+  await expectDownload(page, page.getByRole('button', { name: 'Download', exact: true }), 'jpg', '\xff\xd8')
+})
+
+test('object URLs are released after repeated uploads and removal', async ({ page }) => {
+  await page.addInitScript(() => {
+    const active = new Set()
+    const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL)
+    URL.createObjectURL = blob => { const url = create(blob); active.add(url); return url }
+    URL.revokeObjectURL = url => { active.delete(url); revoke(url) }
+    window.__activeObjectUrls = active
+  })
+  await page.goto('/resize')
+  await upload(page, await imageFile(page, 'one.png'))
+  await expect(page.getByRole('heading', { name: 'Resize settings' })).toBeVisible()
+  await page.getByRole('button', { name: 'Choose a different image' }).click()
+  await upload(page, await imageFile(page, 'two.png'))
+  await expect(page.getByRole('heading', { name: 'Resize settings' })).toBeVisible()
+  await page.getByRole('button', { name: 'Choose a different image' }).click()
+  await expect.poll(() => page.evaluate(() => window.__activeObjectUrls.size)).toBe(0)
+})
+
+test('all tool pages meet automated accessibility checks', async ({ page }) => {
+  test.setTimeout(120_000)
+  const failures = []
+  for (const route of ['/', '/help', '/resize', '/history']) {
+    await page.goto(route)
+    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+    failures.push(...result.violations.map(item => ({ route, rule: item.id, targets: item.nodes.map(node => node.target), summary: item.nodes.map(node => node.failureSummary) })))
+  }
+  const file = await imageFile(page)
+  for (const route of ['/resize', '/compress', '/crop', '/rotate', '/convert', '/batch', '/passport-photo', '/document-tools', '/image-to-pdf', '/watermark', '/photo-editor', '/background-remover', '/metadata', '/collage']) {
+    await page.goto(route)
+    await upload(page, file)
+    await expect(page.locator('main h1')).toBeVisible()
+    const loaded = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+    failures.push(...loaded.violations.map(item => ({ route, rule: item.id, targets: item.nodes.map(node => node.target), details: item.nodes.map(node => [node.html, node.failureSummary]) })))
+  }
+  if (failures.length) console.log('AXE_FAIL', JSON.stringify(failures))
+  expect(failures).toEqual([])
+})

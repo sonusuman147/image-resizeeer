@@ -1,12 +1,19 @@
 import { recordExport, rememberSourceFile } from './localHistory.js'
+import { MAX_IMAGE_PIXELS, safeFilename, safeImageSource } from './safeFile.js'
 
 // Loads a File into an HTMLImageElement.
-export function loadImage(file) {
+export async function loadImage(file) {
+  const source = await safeImageSource(file)
   return new Promise((resolve, reject) => {
     rememberSourceFile(file)
-    const url = URL.createObjectURL(file)
+    const url = URL.createObjectURL(source)
     const img = new Image()
-    img.onload = () => resolve({ img, url })
+    img.onload = () => {
+      if (!validDimensions(img.naturalWidth, img.naturalHeight)) {
+        URL.revokeObjectURL(url)
+        reject(new Error('This image is too large to process safely in the browser.'))
+      } else resolve({ img, url })
+    }
     img.onerror = () => {
       URL.revokeObjectURL(url)
       reject(new Error('Could not read this image. It may be corrupted or an unsupported format.'))
@@ -15,11 +22,11 @@ export function loadImage(file) {
   })
 }
 
-export const validDimensions = (width, height) => [width, height].every(value => Number.isSafeInteger(value) && value >= 1 && value <= 16384) && width * height <= 268435456
+export const validDimensions = (width, height) => [width, height].every(value => Number.isSafeInteger(value) && value >= 1 && value <= 16384) && width * height <= MAX_IMAGE_PIXELS
 
 // Draws through successively smaller canvases to preserve detail in large reductions.
 export function renderResizedCanvas({ img, width, height, mode = 'fit', background = '#ffffff', mimeType = 'image/png' }) {
-  if (!validDimensions(width, height)) throw new Error('Enter valid whole-number dimensions from 1 to 16384.')
+  if (!validDimensions(width, height)) throw new Error('Enter whole-number dimensions from 1 to 16,384 pixels per side and at most 40 megapixels.')
   if (!['fit', 'fill', 'stretch'].includes(mode)) throw new Error('Unsupported resize mode.')
   if (background !== null && !/^#[0-9a-fA-F]{6}$/.test(background)) throw new Error('Choose a valid background color.')
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) throw new Error('Unsupported output format.')
@@ -55,6 +62,7 @@ export function renderResizedCanvas({ img, width, height, mode = 'fit', backgrou
     nextContext.imageSmoothingEnabled = true
     nextContext.imageSmoothingQuality = 'high'
     nextContext.drawImage(source, 0, 0, next.width, next.height)
+    if (source instanceof HTMLCanvasElement) { source.width = 0; source.height = 0 }
     source = next
     currentWidth = next.width
     currentHeight = next.height
@@ -62,6 +70,7 @@ export function renderResizedCanvas({ img, width, height, mode = 'fit', backgrou
   context.imageSmoothingEnabled = true
   context.imageSmoothingQuality = 'high'
   context.drawImage(source, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight)
+  if (source instanceof HTMLCanvasElement) { source.width = 0; source.height = 0 }
   return canvas
 }
 
@@ -83,11 +92,12 @@ export function formatBytes(bytes) {
 }
 
 export function downloadBlob(blob, filename) {
-  recordExport(filename, blob)
+  const safe = safeFilename(filename)
+  recordExport(safe, blob)
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = filename
+  a.download = safe
   document.body.appendChild(a)
   a.click()
   a.remove()
