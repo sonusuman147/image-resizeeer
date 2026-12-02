@@ -1,5 +1,6 @@
 import { compressImage } from './compressImage.js'
 import { loadImage, resizeToBlob, validDimensions } from './resizeImage.js'
+import { safeFilename } from './safeFile.js'
 
 export const BATCH_FORMATS = [
   { mime: 'image/png', extension: 'png', label: 'PNG' },
@@ -10,7 +11,7 @@ export const BATCH_FORMATS = [
 export function outputName(fileName, settings, overrides, extension) {
   const original = fileName.replace(/\.[^/.]+$/, '')
   const base = (overrides.filename || `${settings.prefix}${original}${settings.suffix}`).trim()
-  const safe = base.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^\.+/, '').trim() || 'image'
+  const safe = safeFilename(base, 'image')
   return `${safe}.${extension}`
 }
 
@@ -37,7 +38,7 @@ export function resolveSettings(settings, overrides, sourceWidth, sourceHeight) 
   if (width === null && height === null) { width = sourceWidth; height = sourceHeight }
   else if (width === null) width = Math.max(1, Math.round(height * sourceWidth / sourceHeight))
   else if (height === null) height = Math.max(1, Math.round(width * sourceHeight / sourceWidth))
-  if (!validDimensions(width, height)) throw new Error('Output dimensions exceed the 16,384 pixel or 268 megapixel limit.')
+  if (!validDimensions(width, height)) throw new Error('Output dimensions exceed the 16,384 pixel per side or 40 megapixel limit.')
   const quality = Number(overrides.quality || settings.quality)
   if (!Number.isFinite(quality) || quality < 1 || quality > 100) throw new Error('Quality must be between 1% and 100%.')
   const targetValue = overrides.targetKb || settings.targetKb

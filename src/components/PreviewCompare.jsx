@@ -20,7 +20,7 @@ export default function PreviewCompare({ originalUrl, resizedUrl, originalDims, 
   return (
     <div className="glass rounded-3xl p-5 md:p-6">
       <div className="flex items-center justify-between mb-4 text-sm">
-        <span className="font-mono text-ink/50 dark:text-white/40">
+        <span className="font-mono text-slate-600 dark:text-slate-300">
           {originalDims.width}&times;{originalDims.height}
         </span>
         <span className="text-xs uppercase tracking-wider font-medium text-indigo-500">Before / After</span>

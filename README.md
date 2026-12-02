@@ -1,108 +1,82 @@
-# PixelFit — Image Resize Tool
+# PixelFit Studio 2.0
 
-A fast, private, browser-based image resizer. Drop in an image, pick a
-social-media preset or type exact pixel dimensions, preview a before/after
-comparison, and download the result — all processed locally with the
-Canvas API. **No image is ever uploaded to a server.**
+PixelFit Studio is an installable, browser-based image editing workspace. Image editing and document generation run locally in the browser; the app has no image upload API or account system. The [hosted site](https://image-resizeeer.vercel.app/) provides application files and an optional background-removal model.
 
 ## Features
 
-- Drag & drop, click-to-browse, or paste-from-clipboard upload
-- Resize by custom width/height with optional aspect-ratio lock
-- One-click presets: Instagram, Facebook, LinkedIn, YouTube, X (Twitter),
-  WhatsApp, Passport photo
-- Export as PNG, JPG, or WEBP with adjustable quality
-- Before/after comparison slider
-- Rename file before download
-- Original vs. new file size, with space-saved percentage
-- Light/dark mode, keyboard-accessible, responsive on mobile
-- 100% client-side — works offline once loaded
+| Area | Tools |
+| --- | --- |
+| Image essentials | Resize, Compress, Crop, Rotate & Flip, Convert, Batch Processing |
+| Creative | Passport Photo Maker, Background Remover, Photo Editor, Collage & Merge, Watermark |
+| Documents | Image to PDF, Metadata Viewer & Remover, Document Tools (signature, exam photo, document compression, photo and signature joining, custom KB) |
 
-## Tech Stack
+The studio also includes searchable tools and help, light/dark/system themes, recent-tool history, local presets and favorites, responsive layouts, and an offline-capable PWA. Each tool has a dedicated URL with instructions and FAQs. Background removal uses on-device person segmentation after an initial model download of about 15 MB; results depend on the image and device.
 
-- React 18 + Vite
-- Tailwind CSS
-- Native Canvas API for resizing (no external image libraries)
+Most image exports are PNG, JPG, or WebP. The converter offers AVIF export only when the browser passes an encoder check. HEIC, TIFF, and other uncommon inputs depend on browser decoder support. PDF and ZIP export are available in the relevant tools. Each upload control states its accepted formats and limits. Exact target sizes and official document requirements cannot be guaranteed; users enter and verify their own application requirements.
 
-## Project Structure
+## Screenshots
 
-```
-image-resize-app/
-├── index.html              # HTML entry, fonts, meta tags
-├── package.json
-├── vite.config.js
-├── tailwind.config.js
-├── postcss.config.js
-├── src/
-│   ├── main.jsx             # React entry point
-│   ├── App.jsx               # Main app: state + layout
-│   ├── index.css             # Tailwind + custom styles
-│   ├── components/
-│   │   ├── Header.jsx        # Logo + dark mode toggle
-│   │   ├── UploadZone.jsx    # Drag/drop/paste upload
-│   │   ├── PresetGrid.jsx    # Platform size presets
-│   │   ├── ResizePanel.jsx   # Width/height/format/quality controls
-│   │   └── PreviewCompare.jsx # Before/after slider
-│   └── utils/
-│       ├── presets.js        # Preset dimension data
-│       └── resizeImage.js    # Canvas resize + download helpers
-└── README.md
-```
+![PixelFit Studio home page](docs/screenshots/home-desktop.png)
 
-## How to Run
+![Resize tool on a narrow screen](docs/screenshots/resize-mobile.png)
 
-### 1. Prerequisites
+## Install and run
 
-Install [Node.js](https://nodejs.org/) version **18 or later** (includes npm).
-Check your version:
+Use Node.js 20.19+ (Node 22 or 24 recommended) and npm.
 
 ```bash
-node -v
-```
-
-### 2. Install dependencies
-
-From inside the `image-resize-app` folder:
-
-```bash
-cd image-resize-app
-npm install
-```
-
-### 3. Start the dev server
-
-```bash
+git clone https://github.com/sonusuman147/image-resizeeer.git
+cd image-resizeeer
+npm ci
 npm run dev
 ```
 
-This prints a local URL (usually `http://localhost:5173`). Open it in your
-browser — the page hot-reloads as you edit files.
-
-### 4. Build for production
+Vite prints the development URL. For a production build and local preview:
 
 ```bash
 npm run build
-```
-
-Output is written to the `dist/` folder. To preview the production build
-locally:
-
-```bash
 npm run preview
 ```
 
-### 5. Deploy
+`dist/` contains the deployable app, route-specific HTML in `dist/seo/`, `sitemap.xml`, `robots.txt`, a service worker, and the web app manifest. The app can be installed from a supported browser over HTTPS or localhost.
 
-`dist/` is a static site — you can host it on any static host (Vercel,
-Netlify, GitHub Pages, Cloudflare Pages, S3, etc.). No backend/server is
-required since all processing happens in the browser.
+## Tests and audit
 
-## Notes
+```bash
+npm test                 # Vitest, Playwright, production build, SEO checks
+npm run test:unit       # image and filename utilities
+npm run test:e2e        # browser workflows and accessibility
+npm audit --omit=dev    # production dependency audit
+```
 
-- Supported input formats: PNG, JPG/JPEG, WEBP, GIF, BMP, SVG (up to 25MB).
-- Output formats: PNG, JPG, WEBP.
-- JPG export fills transparent areas with white, since JPG has no alpha
-  channel.
-- Everything (decoding, resizing, encoding) happens in your browser tab via
-  the HTML5 Canvas API — refreshing the page clears the image, since nothing
-  is persisted or sent to a server.
+The Playwright suite defaults to Chromium at `/usr/bin/chromium`. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` when Chromium is elsewhere. Browser tests cover navigation, uploads, downloads, corrupted files, repeated uploads, themes, responsive layouts, batch errors, and accessibility. The SEO check validates route HTML, metadata, social images, and Vercel rewrites.
+
+## Technology
+
+React 18, React Router, Vite 7, Tailwind CSS, Lucide icons, Canvas and browser file APIs, MediaPipe Tasks Vision for local background removal, jsPDF for PDF export, JSZip for batch ZIP downloads, exifr for metadata inspection, DOMPurify for SVG sanitization, and Workbox through `vite-plugin-pwa`. Vitest and Playwright provide automated tests.
+
+## Privacy and offline architecture
+
+- Selected images, signatures, and documents are decoded and processed in the browser. They are not sent to a PixelFit processing server.
+- Theme, recent tools, filenames, non-text settings, presets, favorites, and timestamps are saved in `localStorage`. Original uploads are not retained by default. History has an explicit opt-in to save downloaded image outputs of up to 10 MB in IndexedDB; PDFs and ZIPs are excluded. History can clear local records and saved outputs.
+- The service worker caches application assets for offline use after an initial visit, and may cache AI runtime/model files after first use. It does not automatically cache private uploaded images. Browsers can evict cached content.
+- Opening the site requests assets from the host and fonts from Google Fonts. The optional AI model is downloaded from the site. These providers may receive ordinary network request data such as an IP address. The current app has no analytics script or authentication service.
+- SVG uploads are sanitized before decoding. Export filenames and dimensions are validated; uploads have size and pixel-count limits to reduce browser memory pressure.
+
+See the in-app [Privacy Policy](https://image-resizeeer.vercel.app/privacy) for the user-facing explanation.
+
+## Deploy to Vercel
+
+1. Import this GitHub repository into Vercel with the **Vite** framework preset.
+2. Use `npm run build` as the build command and `dist` as the output directory. No environment variables or server functions are required.
+3. Deploy over HTTPS. `vercel.json` rewrites direct tool and information URLs to route-specific HTML, applies short caching to HTML and long caching to hashed assets, and sets security headers. The service worker manages offline assets separately.
+4. If the public domain changes, update `SITE_URL` in `src/utils/seoPages.js` and canonical/social metadata in `index.html`, then rebuild. Check the generated sitemap, robots file, and a direct tool URL such as `/resize` on the deployed site.
+
+Other static hosts need equivalent direct-route rewrites and headers. Serving every route as the same `index.html` loses route-specific social metadata.
+
+## Project links
+
+- [Source repository](https://github.com/sonusuman147/image-resizeeer)
+- [Report an issue or suggest a change](https://github.com/sonusuman147/image-resizeeer/issues)
+
+No organization identity, support email, or official photo compliance is implied by this project.

@@ -102,6 +102,7 @@ export default function ResizePage() {
       errorTimer.current = setTimeout(() => setUploadError(null), 4000)
       return
     }
+    setUploadError(null)
     const request = ++generation.current
     try {
       const { img, url } = await loadImage(f)
@@ -221,7 +222,7 @@ export default function ResizePage() {
               />
 
               <div className="glass rounded-3xl p-5 md:p-6">
-                <p className="text-xs font-mono uppercase tracking-wider text-ink/40 dark:text-white/30 mb-3">
+                <p className="text-xs font-mono uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-3">
                   Presets
                 </p>
                 <PresetGrid activePreset={activePreset} onSelect={handlePresetSelect} />
@@ -237,7 +238,7 @@ export default function ResizePage() {
                   setResizedUrl(null)
                   setResizedBlob(null)
                 }}
-                className="text-sm text-ink/50 dark:text-white/40 hover:text-indigo-500 underline underline-offset-4"
+                className="text-sm text-slate-600 dark:text-slate-300 hover:text-indigo-600 underline underline-offset-4"
               >
                 Choose a different image
               </button>
@@ -275,7 +276,7 @@ export default function ResizePage() {
 
               <div className="glass rounded-3xl p-6 md:p-7 space-y-4">
                 <label className="block">
-                  <span className="text-xs font-mono uppercase tracking-wider text-ink/40 dark:text-white/30">
+                  <span className="text-xs font-mono uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     File name
                   </span>
                   <div className="mt-1 flex items-center rounded-xl border border-indigo-100 dark:border-white/10 bg-white/80 dark:bg-white/5 overflow-hidden focus-within:border-indigo-400">
@@ -284,7 +285,7 @@ export default function ResizePage() {
                       onChange={(e) => setRenameValue(e.target.value)}
                       className="flex-1 px-3 py-2 text-sm bg-transparent"
                     />
-                    <span className="pr-3 text-sm text-ink/40 dark:text-white/30 font-mono">.{format.ext}</span>
+                    <span className="pr-3 text-sm text-slate-600 dark:text-slate-300 font-mono">.{format.ext}</span>
                   </div>
                 </label>
 
@@ -296,17 +297,17 @@ export default function ResizePage() {
                   {processing ? 'Resizing…' : `Resize to ${width}\u00d7${height}`}
                 </button>
 
-                {!settingsValid && <p role="alert" className="text-xs text-rose-600">Use dimensions from 1 to 16384 pixels and a DPI from 1 to 1200.</p>}
+                {!settingsValid && <p role="alert" className="text-xs text-rose-600">Use 1–16,384 pixels per side, at most 40 megapixels, and a DPI from 1 to 1200.</p>}
                 {settingsValid && <p className="text-xs text-slate-500 dark:text-slate-400">Output canvas: {width} × {height} px</p>}
                 {resizedBlob && (
                   <>
                     <div className="grid grid-cols-2 gap-3 text-sm">
                       <div className="rounded-xl bg-white/60 dark:bg-white/5 px-3 py-2">
-                        <p className="text-xs text-ink/40 dark:text-white/30">Original</p>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">Original</p>
                         <p className="font-mono font-medium">{formatBytes(file.size)}</p>
                       </div>
                       <div className="rounded-xl bg-white/60 dark:bg-white/5 px-3 py-2">
-                        <p className="text-xs text-ink/40 dark:text-white/30">New size</p>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">New size</p>
                         <p className="font-mono font-medium text-indigo-500">{formatBytes(resizedBlob.size)}</p>
                       </div>
                     </div>
@@ -327,6 +328,6 @@ export default function ResizePage() {
             </div>
           </div>
     )}
-    {toast && <div role="status" className={`fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl px-5 py-3 text-sm font-medium text-white md:bottom-6 ${toast.kind === 'error' ? 'bg-rose-500' : 'bg-indigo-600'}`}>{toast.message}</div>}
+    {toast && <div role={toast.kind === 'error' ? 'alert' : 'status'} className={`fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl px-5 py-3 text-sm font-medium text-white md:bottom-6 ${toast.kind === 'error' ? 'bg-rose-600' : 'bg-indigo-600'}`}>{toast.message}</div>}
   </>
 }

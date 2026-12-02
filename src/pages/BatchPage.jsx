@@ -28,6 +28,7 @@ export default function BatchPage() {
   const runRef = useRef(null)
   const mounted = useRef(true)
   const thumbnailUrls = useRef(new Set())
+  const removedIds = useRef(new Set())
 
   useEffect(() => {
     mounted.current = true
@@ -59,17 +60,15 @@ export default function BatchPage() {
     else setError('')
     for (const file of chosen) {
       if (!mounted.current) break
-      const thumbnail = URL.createObjectURL(file)
-      thumbnailUrls.current.add(thumbnail)
       const id = nextId++
-      setItems(current => [...current, { id, file, thumbnail, width: null, height: null, status: 'loading', error: '', overrides: { ...emptyOverrides }, result: null }])
+      setItems(current => [...current, { id, file, thumbnail: null, width: null, height: null, status: 'loading', error: '', overrides: { ...emptyOverrides }, result: null }])
       try {
         const loaded = await loadImage(file)
-        URL.revokeObjectURL(loaded.url)
-        if (mounted.current) setItems(current => current.map(item => item.id === id ? { ...item, width: loaded.img.naturalWidth, height: loaded.img.naturalHeight, status: 'ready' } : item))
+        if (mounted.current && !removedIds.current.has(id)) {
+          thumbnailUrls.current.add(loaded.url)
+          setItems(current => current.map(item => item.id === id ? { ...item, thumbnail: loaded.url, width: loaded.img.naturalWidth, height: loaded.img.naturalHeight, status: 'ready' } : item))
+        } else URL.revokeObjectURL(loaded.url)
       } catch (cause) {
-        URL.revokeObjectURL(thumbnail)
-        thumbnailUrls.current.delete(thumbnail)
         if (mounted.current) setItems(current => current.map(item => item.id === id ? { ...item, thumbnail: null, status: 'error', error: cause.message } : item))
       }
     }
@@ -89,6 +88,7 @@ export default function BatchPage() {
   }
 
   function removeItem(id) {
+    removedIds.current.add(id)
     const item = items.find(entry => entry.id === id)
     if (item?.thumbnail) {
       URL.revokeObjectURL(item.thumbnail)
@@ -182,7 +182,7 @@ export default function BatchPage() {
   const progress = total ? Math.round(completed / total * 100) : 0
 
   return <div className="space-y-6">
-    <div onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) }} onDrop={event => { event.preventDefault(); setDragging(false); addFiles(event.dataTransfer.files) }} onPaste={event => { const files = [...(event.clipboardData?.items || [])].filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(Boolean); if (files.length) { event.preventDefault(); addFiles(files) } }} role="button" tabIndex={0} aria-label="Add images by dragging, browsing, or pasting" onClick={() => fileInput.current?.click()} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); fileInput.current?.click() } }} className={`studio-card cursor-pointer rounded-2xl border-2 border-dashed px-5 py-10 text-center ${dragging ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-400/10' : ''}`}>
+    <div onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) }} onDrop={event => { event.preventDefault(); setDragging(false); addFiles(event.dataTransfer.files) }} onPaste={event => { const files = [...(event.clipboardData?.items || [])].filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(Boolean); if (files.length) { event.preventDefault(); addFiles(files) } }} role="button" tabIndex={0} onClick={() => fileInput.current?.click()} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); fileInput.current?.click() } }} className={`studio-card cursor-pointer rounded-2xl border-2 border-dashed px-5 py-10 text-center ${dragging ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-400/10' : ''}`}>
       <input ref={fileInput} type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml" className="hidden" tabIndex={-1} onChange={event => { addFiles(event.target.files); event.target.value = '' }} />
       <p className="font-display text-lg font-semibold">Drop images, click to browse, or paste</p><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">PNG, JPG, WebP, GIF, BMP, SVG · up to 50 files and 200 MB total</p>
     </div>

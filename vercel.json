@@ -1,0 +1,43 @@
+{
+  "trailingSlash": false,
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'sha256-MXMonjwO7Zcus36XdvDbPTeffDe5NpHku4V1otRFH58=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests" }
+      ]
+    },
+    { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/ai/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] },
+    { "source": "/social/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] },
+    { "source": "/icons/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] }
+  ],
+  "rewrites": [
+    { "source": "/history", "destination": "/seo/history.html" },
+    { "source": "/resize", "destination": "/seo/resize.html" },
+    { "source": "/compress", "destination": "/seo/compress.html" },
+    { "source": "/crop", "destination": "/seo/crop.html" },
+    { "source": "/rotate", "destination": "/seo/rotate.html" },
+    { "source": "/convert", "destination": "/seo/convert.html" },
+    { "source": "/batch", "destination": "/seo/batch.html" },
+    { "source": "/passport-photo", "destination": "/seo/passport-photo.html" },
+    { "source": "/background-remover", "destination": "/seo/background-remover.html" },
+    { "source": "/photo-editor", "destination": "/seo/photo-editor.html" },
+    { "source": "/collage", "destination": "/seo/collage.html" },
+    { "source": "/watermark", "destination": "/seo/watermark.html" },
+    { "source": "/image-to-pdf", "destination": "/seo/image-to-pdf.html" },
+    { "source": "/metadata", "destination": "/seo/metadata.html" },
+    { "source": "/document-tools", "destination": "/seo/document-tools.html" },
+    { "source": "/about", "destination": "/seo/about.html" },
+    { "source": "/contact", "destination": "/seo/contact.html" },
+    { "source": "/privacy", "destination": "/seo/privacy.html" },
+    { "source": "/terms", "destination": "/seo/terms.html" },
+    { "source": "/faq", "destination": "/seo/faq.html" },
+    { "source": "/help", "destination": "/seo/help.html" }
+  ]
+}

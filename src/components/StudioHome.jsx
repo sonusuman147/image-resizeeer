@@ -5,8 +5,8 @@ import RecentTools from './RecentTools'
 
 const questions = [
   { question: 'Are my images uploaded?', answer: 'No. Your image is processed in your browser and never sent to a PixelFit server.' },
-  { question: 'Which image files can I use?', answer: 'You can open PNG, JPG, WEBP, GIF, BMP, and SVG files up to 25 MB.' },
-  { question: 'What can I download?', answer: 'Export your resized image as PNG, JPG, or WEBP. You can choose the file name before downloading.' },
+  { question: 'Which image files can I use?', answer: 'Supported input types and size limits vary by tool and browser. Each upload area lists its accepted formats.' },
+  { question: 'What can I download?', answer: 'Most image tools export PNG, JPG, or WebP. Image to PDF and batch processing also provide PDF and ZIP downloads.' },
 ]
 
 export default function StudioHome() {
@@ -37,7 +37,7 @@ export default function StudioHome() {
         <p className="studio-eyebrow">How it works</p><h2 className="studio-heading mt-2">From upload to ready in moments.</h2>
         <div className="mt-9 grid gap-6 sm:grid-cols-3">
           {[[UploadCloud, 'Choose an image', 'Drag in a file, browse, or paste from your clipboard.'], [SlidersHorizontal, 'Make it fit', 'Enter dimensions or choose a platform preset, then preview the result.'], [Download, 'Take it with you', 'Choose PNG, JPG, or WEBP and download your image.']].map(([Icon, title, detail], index) =>
-            <div key={title} className="border-t border-slate-200 pt-5 dark:border-slate-700"><div className="mb-5 flex items-center justify-between text-indigo-600 dark:text-indigo-400"><Icon size={22} strokeWidth={1.8} /><span className="text-xs font-mono text-slate-400">0{index + 1}</span></div><h3 className="font-semibold text-slate-900 dark:text-white">{title}</h3><p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">{detail}</p></div>
+            <div key={title} className="border-t border-slate-200 pt-5 dark:border-slate-700"><div className="mb-5 flex items-center justify-between text-indigo-600 dark:text-indigo-400"><Icon size={22} strokeWidth={1.8} /><span className="text-xs font-mono text-slate-600 dark:text-slate-400">0{index + 1}</span></div><h3 className="font-semibold text-slate-900 dark:text-white">{title}</h3><p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">{detail}</p></div>
           )}
         </div>
       </section>
