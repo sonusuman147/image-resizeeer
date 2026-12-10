@@ -2,7 +2,7 @@ const KEY = 'pixelfit.history.v1'
 const EVENT = 'pixelfit-history-change'
 const DB_NAME = 'pixelfit-history-images'
 const STORE = 'outputs'
-const empty = () => ({ version: 1, visits: [], exports: [], presets: [], favorites: [], storeImages: false })
+const empty = () => ({ version: 1, visits: [], exports: [], presets: [], favorites: [], storeImages: false, dashboardFilter: 'All' })
 let cache = null
 let sessionPath = ''
 let sessionFiles = new Set()
@@ -18,7 +18,7 @@ function load() {
       exports: Array.isArray(value.exports) ? value.exports.slice(0, 50) : [],
       presets: Array.isArray(value.presets) ? value.presets.slice(0, 30) : [],
       favorites: Array.isArray(value.favorites) ? value.favorites.slice(0, 30) : [],
-      storeImages: value.storeImages === true,
+      storeImages: value.storeImages === true, dashboardFilter: typeof value.dashboardFilter === 'string' ? value.dashboardFilter : 'All',
     } : empty()
   } catch { cache = empty() }
   return cache
@@ -126,6 +126,7 @@ export function recordExport(filename, blob) {
   }
 }
 
+export function setDashboardFilter(filter) { update(current => ({ ...current, dashboardFilter: filter })) }
 export function toggleFavorite(path) { update(current => ({ ...current, favorites: current.favorites.includes(path) ? current.favorites.filter(item => item !== path) : [...current.favorites, path].slice(-30) })) }
 export function savePreset(path, name, settings) {
   const label = String(name).trim().slice(0, 60)

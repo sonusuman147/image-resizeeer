@@ -18,3 +18,37 @@ export const tools = [
   { name: 'Metadata Viewer & Remover', path: '/metadata', description: 'Inspect image details and verify a privacy-clean export.', group: 'Documents', icon: FileSearch, available: true },
   { name: 'Document Tools', path: '/document-tools', description: 'Prepare application photos, signatures, and document images.', group: 'Documents', icon: FileText, available: true },
 ]
+
+export const toolSearchTerms = {
+  '/resize': 'dimensions scale pixels resolution size',
+  '/compress': 'shrink optimize smaller file kb megabytes',
+  '/crop': 'trim cut aspect ratio',
+  '/rotate': 'turn mirror flip straighten',
+  '/convert': 'format jpg jpeg png webp avif',
+  '/batch': 'bulk multiple images files',
+  '/passport-photo': 'id visa headshot portrait',
+  '/background-remover': 'remove background cutout transparent erase backdrop',
+  '/photo-editor': 'edit adjust brightness contrast color',
+  '/collage': 'combine merge layout grid',
+  '/watermark': 'logo copyright stamp overlay',
+  '/image-to-pdf': 'document printable pdf',
+  '/metadata': 'exif privacy gps location details',
+  '/document-tools': 'signature application forms exam',
+}
+
+export const toolExamples = {
+  '/resize': 'Example: fit a photo to 1080 × 1080 pixels.',
+  '/compress': 'Example: make a photo easier to email.',
+  '/crop': 'Example: frame a square profile picture.',
+  '/rotate': 'Example: straighten a sideways scan.',
+  '/convert': 'Example: save a PNG as a JPG.',
+  '/batch': 'Example: prepare a folder of photos at once.',
+  '/passport-photo': 'Example: arrange portraits on a printable sheet.',
+  '/background-remover': 'Example: create a transparent portrait cutout.',
+  '/photo-editor': 'Example: adjust brightness before exporting.',
+  '/collage': 'Example: combine several images in a grid.',
+  '/watermark': 'Example: add your logo to a photo.',
+  '/image-to-pdf': 'Example: turn scanned pages into one PDF.',
+  '/metadata': 'Example: remove location details before sharing.',
+  '/document-tools': 'Example: prepare a photo and signature.',
+}
