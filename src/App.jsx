@@ -20,6 +20,7 @@ const toolPages = {
   '/batch': lazy(() => import('./pages/BatchPage')),
   '/passport-photo': lazy(() => import('./pages/PassportPhotoPage')),
   '/document-tools': lazy(() => import('./pages/DocumentToolsPage')),
+  '/ocr': lazy(() => import('./pages/OcrPage')),
   '/image-to-pdf': lazy(() => import('./pages/ImageToPdfPage')),
   '/watermark': lazy(() => import('./pages/WatermarkPage')),
   '/photo-editor': lazy(() => import('./pages/PhotoEditorPage')),

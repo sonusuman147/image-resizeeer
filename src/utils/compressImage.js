@@ -55,6 +55,8 @@ export async function compressImage({ img, mime, quality = 0.85, targetBytes, mi
       continue
     }
 
+    const highest = await encode(canvas, mime, maxQuality)
+    if (highest.size <= targetBytes) return { blob: highest, width: outputWidth, height: outputHeight, achieved: true }
     const lowest = await encode(canvas, mime, minQuality)
     if (!smallest || lowest.size < smallest.blob.size) smallest = { blob: lowest, width: outputWidth, height: outputHeight }
     if (lowest.size > targetBytes) continue

@@ -63,6 +63,34 @@ test('navigation, themes, and mobile layouts stay usable', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Mobile quick navigation' })).toBeVisible()
 })
 
+test('dashboard search, filters, favorites, and shortcuts work', async ({ page }) => {
+  await page.goto('/')
+  await page.keyboard.press('/')
+  const search = page.getByRole('searchbox', { name: 'Search tools' })
+  await expect(search).toBeFocused()
+  await search.fill('backgrond')
+  await expect(page.locator('#tools').getByRole('link', { name: /Background Remover/ })).toBeVisible()
+  await expect(page.locator('#tools').getByRole('status')).toContainText('1 tool found')
+  await page.keyboard.press('Escape')
+  await expect(search).toHaveValue('')
+  await page.getByRole('button', { name: 'Document', exact: true }).click()
+  await expect(page.locator('#tools').getByRole('status')).toContainText('4 tools found')
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Document', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'All', exact: true }).click()
+  await page.getByRole('button', { name: 'Add Resize to favorites' }).click()
+  await expect(page.locator('#recent-tools').getByRole('link', { name: /Resize/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Favorites', exact: true }).click()
+  await expect(page.locator('#tools').getByRole('status')).toContainText('1 tool found')
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Favorites', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('#recent-tools').getByRole('link', { name: /Resize/ }).click()
+  await expect(page).toHaveURL(/\/resize$/)
+  await expect(page.getByRole('heading', { name: 'Resize', exact: true })).toBeVisible()
+  await page.goto('/')
+  await expect(page.locator('#recent-tools').getByText('Recently used')).toBeVisible()
+})
+
 test('image uploads reject unsupported, corrupt, oversized, and unsafe SVG files', async ({ page }) => {
   await page.goto('/resize')
   await upload(page, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') })
@@ -99,7 +127,7 @@ test('resize validates dimensions, clears old previews, and downloads the chosen
   await page.getByRole('button', { name: 'Choose a different image' }).click()
   await upload(page, await imageFile(page, 'second.png', '#16a34a'))
   await expect(page.getByRole('heading', { name: 'Resize settings' })).toBeVisible()
-  await expect(page.getByText('second.png')).toBeVisible()
+  await expect(page.getByLabel('Workspace image')).toContainText('second.png')
 })
 
 test('compress, crop, rotate, convert, and PDF exports work', async ({ page }) => {
@@ -117,6 +145,64 @@ test('compress, crop, rotate, convert, and PDF exports work', async ({ page }) =
   await expectDownload(page, page.getByRole('button', { name: 'Download image' }), 'png', '\x89PNG')
   await page.goto('/image-to-pdf'); await upload(page, file)
   await expectDownload(page, page.getByRole('button', { name: /Create|Download|Convert/ }).last(), 'pdf', '%PDF')
+})
+
+test('OCR extracts printed English text and exports TXT', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/ocr')
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 800; canvas.height = 180
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#fff'; context.fillRect(0, 0, 800, 180)
+    context.fillStyle = '#000'; context.font = 'bold 72px Arial'
+    context.fillText('HELLO WORLD', 30, 115)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await upload(page, { name: 'printed.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') })
+  await page.getByRole('button', { name: 'Extract text' }).click()
+  await expect(page.getByRole('textbox', { name: 'Recognized text' })).toContainText('HELLO WORLD', { timeout: 90_000 })
+  await expectDownload(page, page.getByRole('button', { name: 'Download TXT' }), 'txt', 'HELLO WORLD')
+})
+
+test('watermark branding presets save settings without storing logo files', async ({ page }) => {
+  await page.goto('/watermark')
+  await page.getByRole('textbox', { name: 'Text', exact: true }).fill('My Brand')
+  await page.getByRole('textbox', { name: 'Preset name', exact: true }).fill('Brand one')
+  await page.getByRole('button', { name: 'Save settings' }).click()
+  await expect(page.getByRole('button', { name: 'Brand one', exact: true })).toBeVisible()
+  const saved = await page.evaluate(() => localStorage.getItem('pixelfit.history.v1'))
+  expect(saved).toContain('My Brand')
+  expect(saved).not.toContain('data:image')
+  await page.reload()
+  await page.getByRole('button', { name: 'Brand one', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'Text', exact: true })).toHaveValue('My Brand')
+})
+
+test('crop dimensions and history match the exported image', async ({ page }) => {
+  await page.goto('/crop')
+  await upload(page, await imageFile(page))
+  await page.getByRole('combobox', { name: 'Aspect ratio' }).selectOption('passport')
+  await expect(page.getByRole('combobox', { name: 'Aspect ratio' })).toHaveValue('passport')
+  await page.getByRole('spinbutton', { name: 'Crop width (px)' }).fill('70')
+  await page.getByRole('spinbutton', { name: 'Crop height (px)' }).fill('60')
+  await expect(page.getByRole('spinbutton', { name: 'Crop width (px)' })).toHaveValue('70')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  const download = await expectDownload(page, page.getByRole('button', { name: 'Download crop' }), 'png', '\x89PNG')
+  const data = await readFile(await download.path())
+  expect(data.readUInt32BE(16)).toBe(70)
+  expect(data.readUInt32BE(20)).toBe(60)
+})
+
+test('converter batch exports supported images as ZIP and reports invalid files', async ({ page }) => {
+  await page.goto('/convert')
+  const valid = await imageFile(page, 'first.png')
+  await upload(page, [valid, { name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('bad') }], 'input[aria-label="Select images for batch conversion"]')
+  await page.getByRole('button', { name: 'Convert 2 images' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'recognized image signature' })).toBeVisible()
+  const download = await expectDownload(page, page.getByRole('button', { name: 'Download all as ZIP' }), 'zip', 'PK')
+  expect(download.suggestedFilename()).toBe('converted-images.zip')
 })
 
 test('batch keeps a failed image visible and downloads valid results as ZIP', async ({ page }) => {
@@ -188,6 +274,50 @@ test('the remaining image tools accept uploads and export usable files', async (
   await upload(page, file)
   await page.getByRole('button', { name: 'Process image' }).click()
   await expectDownload(page, page.getByRole('button', { name: 'Download', exact: true }), 'jpg', '\xff\xd8')
+})
+
+test('photo enhancement applies local auto settings and supports undo', async ({ page }) => {
+  await page.goto('/photo-editor')
+  await upload(page, await imageFile(page))
+  await page.getByRole('button', { name: 'Auto-enhance' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'not AI' })).toBeVisible()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Preset' }).selectOption('Cinematic')
+  await expect(page.getByRole('combobox', { name: 'Preset' })).toHaveValue('Cinematic')
+  await page.getByRole('button', { name: 'Reset edits' }).click()
+  await expect(page.getByRole('combobox', { name: 'Preset' })).toHaveValue('Original')
+})
+
+test('comparison preview supports keyboard split, zoom, and fit controls', async ({ page }) => {
+  await page.goto('/resize')
+  await upload(page, await imageFile(page))
+  const preview = page.getByLabel('Before and after preview')
+  await expect(preview).toBeVisible()
+  await expect(preview).toContainText('120 × 80 px')
+  await preview.getByRole('slider').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(preview.getByRole('slider')).toHaveValue('51')
+  await preview.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(preview).toContainText('125%')
+  await preview.getByRole('button', { name: 'Fit view' }).click()
+  await expect(preview).toContainText('100%')
+})
+
+test('workspace image transfers to compatible tools and clears', async ({ page }) => {
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 850 })
+    await page.goto('/resize')
+    await upload(page, await imageFile(page, 'workspace.png'))
+    await expect(page.getByRole('heading', { name: 'Resize settings' })).toBeVisible()
+    await expect(page.getByLabel('Workspace image')).toContainText('120 × 80 px')
+    await page.getByLabel('Workspace image').getByRole('link', { name: 'Compress' }).click()
+    await expect(page.getByText('Continue with workspace.png')).toBeVisible()
+    await page.getByRole('button', { name: 'Use image', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Compress image' })).toBeVisible()
+    await page.getByLabel('Workspace image').getByRole('button', { name: 'Clear workspace' }).click()
+    await expect(page.getByLabel('Workspace image')).toHaveCount(0)
+  }
 })
 
 test('object URLs are released after repeated uploads and removal', async ({ page }) => {

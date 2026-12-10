@@ -1,73 +1,33 @@
-import { useRef, useState, useEffect } from 'react'
+import { useRef, useState } from 'react'
+import { Move, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react'
+import { formatBytes } from '../utils/resizeImage'
 
-export default function PreviewCompare({ originalUrl, resizedUrl, originalDims, resizedDims }) {
-  const [pos, setPos] = useState(50)
-  const containerRef = useRef(null)
-  const dragging = useRef(false)
-  const [containerWidth, setContainerWidth] = useState(0)
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setContainerWidth(entry.contentRect.width))
-    if (containerRef.current) observer.observe(containerRef.current)
-    return () => observer.disconnect()
-  }, [])
+export default function PreviewCompare({ originalUrl, resizedUrl, originalDims, resizedDims, originalSize, editedSize, busy = false }) {
+  const [position, setPosition] = useState(50)
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const drag = useRef(null)
+  const frame = useRef(null)
 
-  const setFromClientX = (clientX) => {
-    const rect = containerRef.current.getBoundingClientRect()
-    const pct = ((clientX - rect.left) / rect.width) * 100
-    setPos(Math.min(100, Math.max(0, pct)))
+  function updatePosition(clientX) {
+    const rect = frame.current.getBoundingClientRect()
+    setPosition(Math.max(0, Math.min(100, (clientX - rect.left) / rect.width * 100)))
   }
 
-  return (
-    <div className="glass rounded-3xl p-5 md:p-6">
-      <div className="flex items-center justify-between mb-4 text-sm">
-        <span className="font-mono text-slate-600 dark:text-slate-300">
-          {originalDims.width}&times;{originalDims.height}
-        </span>
-        <span className="text-xs uppercase tracking-wider font-medium text-indigo-500">Before / After</span>
-        <span className="font-mono text-indigo-500 font-medium">
-          {resizedDims.width}&times;{resizedDims.height}
-        </span>
-      </div>
-
-      <div
-        ref={containerRef}
-        className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden select-none bg-[repeating-conic-gradient(#00000008_0%_25%,transparent_0%_50%)] bg-[length:20px_20px] cursor-ew-resize"
-        onMouseDown={(e) => {
-          dragging.current = true
-          setFromClientX(e.clientX)
-        }}
-        onMouseMove={(e) => dragging.current && setFromClientX(e.clientX)}
-        onMouseUp={() => (dragging.current = false)}
-        onMouseLeave={() => (dragging.current = false)}
-        onTouchStart={(e) => setFromClientX(e.touches[0].clientX)}
-        onTouchMove={(e) => setFromClientX(e.touches[0].clientX)}
-      >
-        <img
-          src={originalUrl}
-          alt="Original"
-          className="absolute inset-0 w-full h-full object-contain"
-          draggable={false}
-        />
-        <div className="absolute inset-0 overflow-hidden" style={{ width: `${pos}%` }}>
-          <img
-            src={resizedUrl}
-            alt="Resized"
-            className="absolute inset-0 h-full object-contain"
-            style={{ width: containerWidth || '100%' }}
-            draggable={false}
-          />
-        </div>
-        <div
-          className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(91,76,230,0.4)]"
-          style={{ left: `${pos}%` }}
-        >
-          <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 left-1/2 w-9 h-9 rounded-full bg-white shadow-glass-lg flex items-center justify-center">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5B4CE6" strokeWidth="2.5" strokeLinecap="round">
-              <path d="M8 5l-6 7 6 7M16 5l6 7-6 7" />
-            </svg>
-          </div>
-        </div>
-      </div>
+  return <section aria-label="Before and after preview" className="glass rounded-3xl p-4 sm:p-6">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="text-xs text-slate-600 dark:text-slate-300"><span className="font-semibold">Original</span> {originalDims.width} × {originalDims.height} px{originalSize != null && ` · ${formatBytes(originalSize)}`}</div>
+      <div className="text-xs text-indigo-600 dark:text-indigo-300"><span className="font-semibold">Preview</span> {resizedDims.width} × {resizedDims.height} px{editedSize != null && ` · ${formatBytes(editedSize)}`}</div>
     </div>
-  )
+    <div ref={frame} className="relative aspect-[4/3] max-h-[560px] overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#00000008_0%_25%,transparent_0%_50%)] bg-[length:20px_20px]" onPointerDown={event => { if (event.target instanceof HTMLInputElement) return; event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, y: event.clientY, pan, moving: event.shiftKey && zoom > 1 }; if (!drag.current.moving) updatePosition(event.clientX) }} onPointerMove={event => { if (!drag.current) return; if (drag.current.moving) setPan({ x: drag.current.pan.x + event.clientX - drag.current.x, y: drag.current.pan.y + event.clientY - drag.current.y }); else updatePosition(event.clientX) }} onPointerUp={event => { drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }} onPointerCancel={() => { drag.current = null }}>
+      <div className="absolute inset-0" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}>
+        <img src={resizedUrl} alt="Edited preview" className="absolute inset-0 h-full w-full object-contain" draggable={false} />
+        <img src={originalUrl} alt="Original preview" className="absolute inset-0 h-full w-full object-contain" style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }} draggable={false} />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow" style={{ left: `${position}%` }} />
+      </div>
+      {busy && <div role="status" className="absolute bottom-3 left-3 rounded-lg bg-slate-900/85 px-3 py-1.5 text-xs font-medium text-white">Processing preview…</div>}
+    </div>
+    <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-slate-300">Before / after split, {position}% original<input type="range" min="0" max="100" value={position} onChange={event => setPosition(Number(event.target.value))} className="mt-3 w-full" /></label>
+    <div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" aria-label="Zoom out" onClick={() => setZoom(value => Math.max(0.5, value - 0.25))} className="studio-input"><ZoomOut size={17} /></button><span className="w-12 text-center text-xs font-mono">{Math.round(zoom * 100)}%</span><button type="button" aria-label="Zoom in" onClick={() => setZoom(value => Math.min(4, value + 0.25))} className="studio-input"><ZoomIn size={17} /></button><button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }} className="studio-input inline-flex items-center gap-2 text-xs"><RotateCcw size={15} />Fit view</button><span className="ml-auto inline-flex items-center gap-1 text-xs text-slate-500"><Move size={14} />Shift + drag to pan</span></div>
+  </section>
 }

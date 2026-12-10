@@ -4,7 +4,7 @@ import PreviewCompare from '../components/PreviewCompare'
 import { compressImage, OUTPUT_FORMATS } from '../utils/compressImage'
 import { downloadBlob, formatBytes, loadImage } from '../utils/resizeImage'
 
-const presets = [20, 50, 100, 200, 500, 1024]
+const presets = [50, 100, 200, 500, 1024]
 
 export default function CompressPage() {
   const [file, setFile] = useState(null)
@@ -66,6 +66,7 @@ export default function CompressPage() {
   }
 
   const targetBytes = Number(targetValue) * (targetUnit === 'MB' ? 1024 * 1024 : 1024)
+  const estimatedBytes = file && strategy === 'quality' ? Math.round(file.size * (Number(quality) / 100)) : targetBytes
   const validTarget = Number.isFinite(targetBytes) && targetBytes >= 1 && targetBytes <= 100 * 1024 * 1024
 
   async function handleCompress() {
@@ -79,7 +80,8 @@ export default function CompressPage() {
         mime: format.mime,
         quality: Number(quality) / 100,
         targetBytes: strategy === 'target' ? targetBytes : undefined,
-        minQuality: Number(minQuality) / 100,
+        minQuality: Math.min(Number(minQuality), Number(quality)) / 100,
+        maxQuality: Number(quality) / 100,
         reduceDimensions,
         minScale: Number(minDimensionPercent) / 100,
       })
@@ -113,7 +115,7 @@ export default function CompressPage() {
   return <div className="space-y-6">
     {!image ? <><UploadZone onFile={handleFile} error={message} /></> : <div className="grid gap-6 lg:grid-cols-5">
       <div className="space-y-5 lg:col-span-3">
-        <PreviewCompare originalUrl={originalUrl} resizedUrl={output?.url || originalUrl} originalDims={{ width: image.naturalWidth, height: image.naturalHeight }} resizedDims={output ? { width: output.width, height: output.height } : { width: image.naturalWidth, height: image.naturalHeight }} />
+        <PreviewCompare originalUrl={originalUrl} resizedUrl={output?.url || originalUrl} originalDims={{ width: image.naturalWidth, height: image.naturalHeight }} resizedDims={output ? { width: output.width, height: output.height } : { width: image.naturalWidth, height: image.naturalHeight }} originalSize={file.size} editedSize={output?.blob.size} busy={busy} />
         <div className="studio-card grid grid-cols-2 gap-4 p-5 text-sm">
           <div><p className="text-slate-500 dark:text-slate-400">Original</p><p className="mt-1 font-semibold">{formatBytes(file.size)}</p><p className="mt-1 font-mono text-xs">{image.naturalWidth} × {image.naturalHeight} px</p></div>
           <div><p className="text-slate-500 dark:text-slate-400">Compressed</p><p className="mt-1 font-semibold">{output ? formatBytes(output.blob.size) : '—'}</p><p className="mt-1 font-mono text-xs">{output ? `${output.width} × ${output.height} px` : '—'}</p></div>
@@ -131,7 +133,9 @@ export default function CompressPage() {
           <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={reduceDimensions} onChange={event => { clearOutput(); setReduceDimensions(event.target.checked) }} />Allow dimension reduction</label>
           {reduceDimensions && <label className="block text-sm font-medium">Minimum dimensions <span className="float-right">{minDimensionPercent}%</span><input type="range" min="10" max="100" value={minDimensionPercent} onChange={event => { clearOutput(); setMinDimensionPercent(event.target.value) }} className="mt-3 w-full" /></label>}
         </> : <label className="block text-sm font-medium">Quality <span className="float-right">{quality}%</span><input type="range" min="1" max="100" value={quality} onChange={event => { clearOutput(); setQuality(event.target.value) }} className="mt-3 w-full" /></label>}
+        <p className="text-xs text-slate-600 dark:text-slate-300">{strategy === 'target' ? 'Target ceiling' : 'Rough estimate'}: {formatBytes(estimatedBytes)}. Actual output size appears after compression.</p>
         <label className="block text-sm font-medium">Download format<select value={format.mime} onChange={event => { clearOutput(); setFormat(OUTPUT_FORMATS.find(item => item.mime === event.target.value)) }} className="studio-input mt-2 w-full">{OUTPUT_FORMATS.map(item => <option key={item.mime} value={item.mime}>{item.label}</option>)}</select></label>
+        {strategy === 'target' && format.mime !== 'image/png' && <label className="block text-sm font-medium">Maximum quality <span className="float-right">{quality}%</span><input type="range" min={minQuality} max="100" value={quality} onChange={event => { clearOutput(); setQuality(Number(event.target.value)) }} className="mt-3 w-full" /></label>}
         {strategy === 'quality' && format.mime === 'image/png' && <p className="text-xs text-slate-500 dark:text-slate-400">PNG is lossless, so its quality percentage does not change file size.</p>}
         <label className="block text-sm font-medium">File name<div className="mt-2 flex items-center rounded-xl border border-slate-200 dark:border-slate-700"><input value={filename} onChange={event => setFilename(event.target.value)} className="min-w-0 flex-1 bg-transparent px-3 py-2 outline-none" /><span className="pr-3 text-slate-500">.{format.extension}</span></div></label>
         {!validTarget && strategy === 'target' && <p role="alert" className="text-sm text-rose-600">Enter a target from 1 byte to 100 MB.</p>}
