@@ -218,6 +218,21 @@ test('the remaining image tools accept uploads and export usable files', async (
   await expectDownload(page, page.getByRole('button', { name: 'Download', exact: true }), 'jpg', '\xff\xd8')
 })
 
+test('comparison preview supports keyboard split, zoom, and fit controls', async ({ page }) => {
+  await page.goto('/resize')
+  await upload(page, await imageFile(page))
+  const preview = page.getByLabel('Before and after preview')
+  await expect(preview).toBeVisible()
+  await expect(preview).toContainText('120 × 80 px')
+  await preview.getByRole('slider').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(preview.getByRole('slider')).toHaveValue('51')
+  await preview.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(preview).toContainText('125%')
+  await preview.getByRole('button', { name: 'Fit view' }).click()
+  await expect(preview).toContainText('100%')
+})
+
 test('workspace image transfers to compatible tools and clears', async ({ page }) => {
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 850 })

@@ -113,7 +113,7 @@ export default function CompressPage() {
   return <div className="space-y-6">
     {!image ? <><UploadZone onFile={handleFile} error={message} /></> : <div className="grid gap-6 lg:grid-cols-5">
       <div className="space-y-5 lg:col-span-3">
-        <PreviewCompare originalUrl={originalUrl} resizedUrl={output?.url || originalUrl} originalDims={{ width: image.naturalWidth, height: image.naturalHeight }} resizedDims={output ? { width: output.width, height: output.height } : { width: image.naturalWidth, height: image.naturalHeight }} />
+        <PreviewCompare originalUrl={originalUrl} resizedUrl={output?.url || originalUrl} originalDims={{ width: image.naturalWidth, height: image.naturalHeight }} resizedDims={output ? { width: output.width, height: output.height } : { width: image.naturalWidth, height: image.naturalHeight }} originalSize={file.size} editedSize={output?.blob.size} busy={busy} />
         <div className="studio-card grid grid-cols-2 gap-4 p-5 text-sm">
           <div><p className="text-slate-500 dark:text-slate-400">Original</p><p className="mt-1 font-semibold">{formatBytes(file.size)}</p><p className="mt-1 font-mono text-xs">{image.naturalWidth} × {image.naturalHeight} px</p></div>
           <div><p className="text-slate-500 dark:text-slate-400">Compressed</p><p className="mt-1 font-semibold">{output ? formatBytes(output.blob.size) : '—'}</p><p className="mt-1 font-mono text-xs">{output ? `${output.width} × ${output.height} px` : '—'}</p></div>

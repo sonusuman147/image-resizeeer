@@ -220,6 +220,9 @@ export default function ResizePage() {
                 resizedUrl={resizedUrl || previewUrl || originalUrl}
                 originalDims={originalDims}
                 resizedDims={settingsValid ? { width, height } : originalDims}
+                originalSize={file.size}
+                editedSize={resizedBlob?.size}
+                busy={processing}
               />
 
               <div className="glass rounded-3xl p-5 md:p-6">
