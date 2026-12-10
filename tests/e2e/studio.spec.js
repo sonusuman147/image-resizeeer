@@ -147,6 +147,20 @@ test('compress, crop, rotate, convert, and PDF exports work', async ({ page }) =
   await expectDownload(page, page.getByRole('button', { name: /Create|Download|Convert/ }).last(), 'pdf', '%PDF')
 })
 
+test('watermark branding presets save settings without storing logo files', async ({ page }) => {
+  await page.goto('/watermark')
+  await page.getByRole('textbox', { name: 'Text', exact: true }).fill('My Brand')
+  await page.getByRole('textbox', { name: 'Preset name', exact: true }).fill('Brand one')
+  await page.getByRole('button', { name: 'Save settings' }).click()
+  await expect(page.getByRole('button', { name: 'Brand one', exact: true })).toBeVisible()
+  const saved = await page.evaluate(() => localStorage.getItem('pixelfit.history.v1'))
+  expect(saved).toContain('My Brand')
+  expect(saved).not.toContain('data:image')
+  await page.reload()
+  await page.getByRole('button', { name: 'Brand one', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'Text', exact: true })).toHaveValue('My Brand')
+})
+
 test('crop dimensions and history match the exported image', async ({ page }) => {
   await page.goto('/crop')
   await upload(page, await imageFile(page))

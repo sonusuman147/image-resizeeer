@@ -2,7 +2,7 @@ const KEY = 'pixelfit.history.v1'
 const EVENT = 'pixelfit-history-change'
 const DB_NAME = 'pixelfit-history-images'
 const STORE = 'outputs'
-const empty = () => ({ version: 1, visits: [], exports: [], presets: [], favorites: [], storeImages: false, dashboardFilter: 'All' })
+const empty = () => ({ version: 1, visits: [], exports: [], presets: [], watermarkPresets: [], favorites: [], storeImages: false, dashboardFilter: 'All' })
 let cache = null
 let sessionPath = ''
 let sessionFiles = new Set()
@@ -17,6 +17,7 @@ function load() {
       ...empty(), visits: Array.isArray(value.visits) ? value.visits.slice(0, 20) : [],
       exports: Array.isArray(value.exports) ? value.exports.slice(0, 50) : [],
       presets: Array.isArray(value.presets) ? value.presets.slice(0, 30) : [],
+      watermarkPresets: Array.isArray(value.watermarkPresets) ? value.watermarkPresets.slice(0, 20) : [],
       favorites: Array.isArray(value.favorites) ? value.favorites.slice(0, 30) : [],
       storeImages: value.storeImages === true, dashboardFilter: typeof value.dashboardFilter === 'string' ? value.dashboardFilter : 'All',
     } : empty()
@@ -135,6 +136,12 @@ export function savePreset(path, name, settings) {
   update(current => ({ ...current, presets: [preset, ...current.presets].slice(0, 30) }))
   return preset
 }
+export function saveWatermarkPreset(name, settings) {
+  const label = String(name).trim().slice(0, 60)
+  if (!label) throw new Error('Enter a preset name.')
+  update(current => ({ ...current, watermarkPresets: [{ id: makeId(), name: label, settings: { ...settings } }, ...current.watermarkPresets].slice(0, 20) }))
+}
+export function deleteWatermarkPreset(id) { update(current => ({ ...current, watermarkPresets: current.watermarkPresets.filter(item => item.id !== id) })) }
 export function deletePreset(id) { update(current => ({ ...current, presets: current.presets.filter(item => item.id !== id) })) }
 export function clearHistory() { storageEpoch++; update(current => ({ ...current, visits: [], exports: [] })); return clearOutputs() }
 export function clearAllLocalData() { storageEpoch++; cache = empty(); try { localStorage.removeItem(KEY) } catch {} window.dispatchEvent(new Event(EVENT)); return clearOutputs() }
