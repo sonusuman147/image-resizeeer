@@ -17,13 +17,13 @@ export default defineConfig({
     },
     workbox: {
       globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,webmanifest}'],
-      globIgnores: ['**/ai/**', '**/icons/**', '**/manifest.webmanifest'],
+      globIgnores: ['**/ai/**', '**/ocr/**', '**/icons/**', '**/manifest.webmanifest'],
       maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
       navigateFallback: '/index.html',
       navigateFallbackDenylist: [/^\/offline\.html$/],
       cleanupOutdatedCaches: true,
       runtimeCaching: [{
-        urlPattern: ({ url, request }) => request.method === 'GET' && url.origin === self.location.origin && url.pathname.startsWith('/ai/'),
+        urlPattern: ({ url, request }) => request.method === 'GET' && url.origin === self.location.origin && (url.pathname.startsWith('/ai/') || url.pathname.startsWith('/ocr/')),
         handler: 'CacheFirst',
         options: { cacheName: 'pixelfit-ai-v1', cacheableResponse: { statuses: [200] }, expiration: { maxEntries: 8, maxAgeSeconds: 30 * 24 * 60 * 60, purgeOnQuotaError: true } },
       }],

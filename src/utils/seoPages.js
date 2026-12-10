@@ -89,6 +89,13 @@ export const seoPages = {
     steps: ['Upload one or more images and choose text or logo watermark.', 'Set appearance and drag the mark into position, or choose a tiled pattern.', 'Review the preview and download the marked files.'],
     faq: [['Can I watermark several images?', 'Yes. Add multiple images and process them together.'], ['Will output dimensions change?', 'Exports keep each source image’s pixel dimensions.']],
   },
+  '/ocr': {
+    title: 'OCR Image to Text | PixelFit Studio',
+    description: 'Extract editable printed text from images in your browser with on-device OCR. Copy or download text and English searchable PDFs.',
+    intro: 'Choose a printed-text image and run local OCR. Optional Hindi and Odia language files load only when selected.',
+    steps: ['Upload a clear image of printed text.', 'Choose a language and adjust rotation or contrast if needed.', 'Review and edit the result, then copy or download it.'],
+    faq: [['Are images uploaded?', 'No. Recognition runs in your browser. Language data is downloaded to your browser when needed.'], ['Can it read handwriting?', 'Handwriting and low-quality scans may be inaccurate. Review the text before using it.']],
+  },
   '/image-to-pdf': {
     title: 'Image to PDF Converter | PixelFit Studio',
     description: 'Turn multiple images into one PDF or separate PDFs. Choose page size, orientation, margins, placement, and compression locally.',

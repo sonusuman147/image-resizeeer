@@ -74,7 +74,7 @@ test('dashboard search, filters, favorites, and shortcuts work', async ({ page }
   await page.keyboard.press('Escape')
   await expect(search).toHaveValue('')
   await page.getByRole('button', { name: 'Document', exact: true }).click()
-  await expect(page.locator('#tools').getByRole('status')).toContainText('3 tools found')
+  await expect(page.locator('#tools').getByRole('status')).toContainText('4 tools found')
   await page.reload()
   await expect(page.getByRole('button', { name: 'Document', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'All', exact: true }).click()
@@ -145,6 +145,24 @@ test('compress, crop, rotate, convert, and PDF exports work', async ({ page }) =
   await expectDownload(page, page.getByRole('button', { name: 'Download image' }), 'png', '\x89PNG')
   await page.goto('/image-to-pdf'); await upload(page, file)
   await expectDownload(page, page.getByRole('button', { name: /Create|Download|Convert/ }).last(), 'pdf', '%PDF')
+})
+
+test('OCR extracts printed English text and exports TXT', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/ocr')
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 800; canvas.height = 180
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#fff'; context.fillRect(0, 0, 800, 180)
+    context.fillStyle = '#000'; context.font = 'bold 72px Arial'
+    context.fillText('HELLO WORLD', 30, 115)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await upload(page, { name: 'printed.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') })
+  await page.getByRole('button', { name: 'Extract text' }).click()
+  await expect(page.getByRole('textbox', { name: 'Recognized text' })).toContainText('HELLO WORLD', { timeout: 90_000 })
+  await expectDownload(page, page.getByRole('button', { name: 'Download TXT' }), 'txt', 'HELLO WORLD')
 })
 
 test('watermark branding presets save settings without storing logo files', async ({ page }) => {
