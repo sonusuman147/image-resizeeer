@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import UploadZone from '../components/UploadZone'
+import { clearWorkspaceImage } from '../utils/uploadWorkspace'
 import PresetGrid from '../components/PresetGrid'
 import ResizePanel, { FORMATS } from '../components/ResizePanel'
 import PreviewCompare from '../components/PreviewCompare'
@@ -233,6 +234,7 @@ export default function ResizePage() {
                   if (originalObjectUrl.current) URL.revokeObjectURL(originalObjectUrl.current)
                   clearResult()
                   originalObjectUrl.current = null
+                  clearWorkspaceImage()
                   setFile(null)
                   setImgEl(null)
                   setResizedUrl(null)

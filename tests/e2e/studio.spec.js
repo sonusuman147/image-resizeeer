@@ -127,7 +127,7 @@ test('resize validates dimensions, clears old previews, and downloads the chosen
   await page.getByRole('button', { name: 'Choose a different image' }).click()
   await upload(page, await imageFile(page, 'second.png', '#16a34a'))
   await expect(page.getByRole('heading', { name: 'Resize settings' })).toBeVisible()
-  await expect(page.getByText('second.png')).toBeVisible()
+  await expect(page.getByLabel('Workspace image')).toContainText('second.png')
 })
 
 test('compress, crop, rotate, convert, and PDF exports work', async ({ page }) => {
@@ -216,6 +216,22 @@ test('the remaining image tools accept uploads and export usable files', async (
   await upload(page, file)
   await page.getByRole('button', { name: 'Process image' }).click()
   await expectDownload(page, page.getByRole('button', { name: 'Download', exact: true }), 'jpg', '\xff\xd8')
+})
+
+test('workspace image transfers to compatible tools and clears', async ({ page }) => {
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 850 })
+    await page.goto('/resize')
+    await upload(page, await imageFile(page, 'workspace.png'))
+    await expect(page.getByRole('heading', { name: 'Resize settings' })).toBeVisible()
+    await expect(page.getByLabel('Workspace image')).toContainText('120 × 80 px')
+    await page.getByLabel('Workspace image').getByRole('link', { name: 'Compress' }).click()
+    await expect(page.getByText('Continue with workspace.png')).toBeVisible()
+    await page.getByRole('button', { name: 'Use image', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Compress image' })).toBeVisible()
+    await page.getByLabel('Workspace image').getByRole('button', { name: 'Clear workspace' }).click()
+    await expect(page.getByLabel('Workspace image')).toHaveCount(0)
+  }
 })
 
 test('object URLs are released after repeated uploads and removal', async ({ page }) => {
