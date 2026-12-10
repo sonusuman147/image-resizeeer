@@ -228,6 +228,19 @@ test('the remaining image tools accept uploads and export usable files', async (
   await expectDownload(page, page.getByRole('button', { name: 'Download', exact: true }), 'jpg', '\xff\xd8')
 })
 
+test('photo enhancement applies local auto settings and supports undo', async ({ page }) => {
+  await page.goto('/photo-editor')
+  await upload(page, await imageFile(page))
+  await page.getByRole('button', { name: 'Auto-enhance' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'not AI' })).toBeVisible()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Preset' }).selectOption('Cinematic')
+  await expect(page.getByRole('combobox', { name: 'Preset' })).toHaveValue('Cinematic')
+  await page.getByRole('button', { name: 'Reset edits' }).click()
+  await expect(page.getByRole('combobox', { name: 'Preset' })).toHaveValue('Original')
+})
+
 test('comparison preview supports keyboard split, zoom, and fit controls', async ({ page }) => {
   await page.goto('/resize')
   await upload(page, await imageFile(page))
