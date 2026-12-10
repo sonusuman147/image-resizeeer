@@ -63,20 +63,20 @@ export async function canEncode(format) {
   }
 }
 
-export async function convertImage({ image, format, quality = 0.9, background = '#ffffff' }) {
+export async function convertImage({ image, format, quality = 0.9, background = '#ffffff', width = image.naturalWidth, height = image.naturalHeight }) {
   if (!CONVERT_FORMATS.includes(format)) throw new Error('Choose a supported output format.')
-  if (!validDimensions(image.naturalWidth, image.naturalHeight)) throw new Error('The image dimensions exceed browser limits.')
+  if (!validDimensions(image.naturalWidth, image.naturalHeight) || !validDimensions(width, height)) throw new Error('The image dimensions exceed browser limits.')
   if (!Number.isFinite(quality) || quality < 0.01 || quality > 1) throw new Error('Choose a valid quality setting.')
   if (!/^#[0-9a-fA-F]{6}$/.test(background)) throw new Error('Choose a valid background color.')
   const canvas = document.createElement('canvas')
-  canvas.width = image.naturalWidth
-  canvas.height = image.naturalHeight
+  canvas.width = width
+  canvas.height = height
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Canvas is not supported in this browser.')
   if (!format.transparency) {
     context.fillStyle = background
     context.fillRect(0, 0, canvas.width, canvas.height)
   }
-  context.drawImage(image, 0, 0)
+  context.drawImage(image, 0, 0, width, height)
   return encode(canvas, format, quality)
 }

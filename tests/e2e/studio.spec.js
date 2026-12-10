@@ -147,6 +147,16 @@ test('compress, crop, rotate, convert, and PDF exports work', async ({ page }) =
   await expectDownload(page, page.getByRole('button', { name: /Create|Download|Convert/ }).last(), 'pdf', '%PDF')
 })
 
+test('converter batch exports supported images as ZIP and reports invalid files', async ({ page }) => {
+  await page.goto('/convert')
+  const valid = await imageFile(page, 'first.png')
+  await upload(page, [valid, { name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('bad') }], 'input[aria-label="Select images for batch conversion"]')
+  await page.getByRole('button', { name: 'Convert 2 images' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'recognized image signature' })).toBeVisible()
+  const download = await expectDownload(page, page.getByRole('button', { name: 'Download all as ZIP' }), 'zip', 'PK')
+  expect(download.suggestedFilename()).toBe('converted-images.zip')
+})
+
 test('batch keeps a failed image visible and downloads valid results as ZIP', async ({ page }) => {
   await page.goto('/batch')
   const valid = await imageFile(page, 'good.png')
