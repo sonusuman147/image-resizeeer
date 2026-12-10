@@ -147,6 +147,22 @@ test('compress, crop, rotate, convert, and PDF exports work', async ({ page }) =
   await expectDownload(page, page.getByRole('button', { name: /Create|Download|Convert/ }).last(), 'pdf', '%PDF')
 })
 
+test('crop dimensions and history match the exported image', async ({ page }) => {
+  await page.goto('/crop')
+  await upload(page, await imageFile(page))
+  await page.getByRole('combobox', { name: 'Aspect ratio' }).selectOption('passport')
+  await expect(page.getByRole('combobox', { name: 'Aspect ratio' })).toHaveValue('passport')
+  await page.getByRole('spinbutton', { name: 'Crop width (px)' }).fill('70')
+  await page.getByRole('spinbutton', { name: 'Crop height (px)' }).fill('60')
+  await expect(page.getByRole('spinbutton', { name: 'Crop width (px)' })).toHaveValue('70')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  const download = await expectDownload(page, page.getByRole('button', { name: 'Download crop' }), 'png', '\x89PNG')
+  const data = await readFile(await download.path())
+  expect(data.readUInt32BE(16)).toBe(70)
+  expect(data.readUInt32BE(20)).toBe(60)
+})
+
 test('converter batch exports supported images as ZIP and reports invalid files', async ({ page }) => {
   await page.goto('/convert')
   const valid = await imageFile(page, 'first.png')
