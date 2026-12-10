@@ -24,9 +24,9 @@ export default function ToolDirectory() {
       const items = matches.filter(tool => tool.group === group)
       if (!items.length) return null
       return <div key={group} className="mt-9"><h3 className="mb-4 text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">{group}</h3>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{items.map(tool => <div key={tool.path} className="studio-card group relative">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{items.map(tool => <div key={tool.path} className="studio-card group relative min-h-36 overflow-hidden">
           <Link to={tool.path} className="flex h-full items-start gap-4 p-5 pr-12">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-400/10 dark:text-indigo-300"><tool.icon size={21} strokeWidth={1.8} /></span>
+          <span className="studio-tool-icon shrink-0"><tool.icon size={21} strokeWidth={1.8} aria-hidden="true" /></span>
           <span className="min-w-0"><span className="block font-semibold text-slate-900 dark:text-white">{tool.name}</span><span className="mt-1 block text-sm leading-5 text-slate-500 dark:text-slate-400">{tool.description}</span>{!tool.available && <span className="mt-2 inline-block text-xs font-semibold text-indigo-600 dark:text-indigo-400">Coming Soon</span>}</span>
           <ArrowRight size={16} className="ml-auto mt-1 shrink-0 text-slate-400 transition-transform group-hover:translate-x-1" aria-hidden="true" />
           </Link>{tool.available && <button type="button" onClick={() => toggleFavorite(tool.path)} aria-label={`${history.favorites.includes(tool.path) ? 'Remove' : 'Add'} ${tool.name} ${history.favorites.includes(tool.path) ? 'from' : 'to'} favorites`} aria-pressed={history.favorites.includes(tool.path)} className="absolute right-3 top-3 rounded-lg p-2 text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-400/10"><Heart size={17} fill={history.favorites.includes(tool.path) ? 'currentColor' : 'none'} /></button>}</div>)}</div>
