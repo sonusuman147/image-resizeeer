@@ -22,6 +22,7 @@ const toolPages = {
   '/document-tools': lazy(() => import('./pages/DocumentToolsPage')),
   '/ocr': lazy(() => import('./pages/OcrPage')),
   '/image-to-pdf': lazy(() => import('./pages/ImageToPdfPage')),
+  '/pdf-tools': lazy(() => import('./pages/PdfToolsPage')),
   '/watermark': lazy(() => import('./pages/WatermarkPage')),
   '/photo-editor': lazy(() => import('./pages/PhotoEditorPage')),
   '/background-remover': lazy(() => import('./pages/BackgroundRemoverPage')),

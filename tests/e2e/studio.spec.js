@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { readFile } from 'node:fs/promises'
+import { PDFDocument } from 'pdf-lib'
 
 async function imageFile(page, name = 'sample.png', color = '#4f46e5') {
   const base64 = await page.evaluate(colorValue => {
@@ -74,7 +75,7 @@ test('dashboard search, filters, favorites, and shortcuts work', async ({ page }
   await page.keyboard.press('Escape')
   await expect(search).toHaveValue('')
   await page.getByRole('button', { name: 'Document', exact: true }).click()
-  await expect(page.locator('#tools').getByRole('status')).toContainText('4 tools found')
+  await expect(page.locator('#tools').getByRole('status')).toContainText('5 tools found')
   await page.reload()
   await expect(page.getByRole('button', { name: 'Document', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'All', exact: true }).click()
@@ -336,6 +337,21 @@ test('object URLs are released after repeated uploads and removal', async ({ pag
   await expect(page.getByRole('heading', { name: 'Resize settings' })).toBeVisible()
   await page.getByRole('button', { name: 'Choose a different image' }).click()
   await expect.poll(() => page.evaluate(() => window.__activeObjectUrls.size)).toBe(0)
+})
+
+test('PDF toolkit merges and extracts selected pages locally', async ({ page }) => {
+  const first = await PDFDocument.create(); first.addPage([200, 100]); first.addPage([240, 120])
+  const second = await PDFDocument.create(); second.addPage([300, 140])
+  await page.goto('/pdf-tools')
+  await upload(page, { name: 'first.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await first.save()) })
+  await upload(page, { name: 'second.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await second.save()) })
+  await expect(page.getByText(/first\.pdf/)).toBeVisible()
+  const [merged] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Merge and download' }).click()])
+  expect(merged.suggestedFilename()).toMatch(/\.pdf$/)
+  await page.getByRole('tab', { name: /Split/ }).click()
+  await page.getByLabel('Pages to use').fill('2')
+  const [extracted] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Extract pages' }).click()])
+  expect(extracted.suggestedFilename()).toMatch(/\.pdf$/)
 })
 
 test('all tool pages meet automated accessibility checks', async ({ page }) => {

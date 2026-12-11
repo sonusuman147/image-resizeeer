@@ -33,6 +33,7 @@
     { "source": "/collage", "destination": "/seo/collage.html" },
     { "source": "/watermark", "destination": "/seo/watermark.html" },
     { "source": "/image-to-pdf", "destination": "/seo/image-to-pdf.html" },
+    { "source": "/pdf-tools", "destination": "/seo/pdf-tools.html" },
     { "source": "/metadata", "destination": "/seo/metadata.html" },
     { "source": "/document-tools", "destination": "/seo/document-tools.html" },
     { "source": "/about", "destination": "/seo/about.html" },

@@ -103,6 +103,13 @@ export const seoPages = {
     steps: ['Add images and reorder the page list.', 'Choose page size, orientation, margins, and Fit or Fill placement.', 'Download a combined PDF or separate PDF files.'],
     faq: [['Can I use A4 or Letter?', 'Yes. A4, A3, Letter, and custom sizes are available.'], ['Are documents uploaded?', 'No. The PDF is assembled in your browser.']],
   },
+  '/pdf-tools': {
+    title: 'PDF Toolkit: Merge, Split and Convert Locally | PixelFit Studio',
+    description: 'Merge PDFs, extract or rotate selected pages, and render PDF pages as images in your browser. Files stay on your device.',
+    intro: 'Manage ordinary, unencrypted PDF files locally. The toolkit preserves document content and reports when meaningful compression is not available.',
+    steps: ['Add one or more PDFs in the order you need.', 'Choose merge, selected-page extraction, rotation, or PDF to PNG rendering.', 'Download the result after reviewing page counts and the local processing notice.'],
+    faq: [['Can encrypted PDFs be opened?', 'No. Unlock the document in a trusted PDF reader before using it here.'], ['Does this always compress PDFs?', 'No. Browser-safe processing prioritizes preserving content, so meaningful compression may not be possible.']],
+  },
   '/metadata': {
     title: 'Image Metadata Viewer and Remover | PixelFit Studio',
     description: 'Inspect available EXIF, camera, GPS, DPI, and file metadata. Create and verify a clean PNG, JPG, or WebP export locally.',
