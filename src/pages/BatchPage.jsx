@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import JSZip from 'jszip'
+import WorkflowManager from '../components/WorkflowManager'
 import { ArrowDown, ArrowUp, Download, Trash2 } from 'lucide-react'
 import { BATCH_FORMATS, processBatchImage, uniqueZipName } from '../utils/batchImages'
 import { downloadBlob, formatBytes, loadImage } from '../utils/resizeImage'
@@ -208,5 +209,9 @@ export default function BatchPage() {
       </li>)}</ul>
     </div>}
     {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">{error}</p>}
+    <details>
+      <summary className="studio-card cursor-pointer p-4 font-semibold">Custom workflows and multiple jobs</summary>
+      <WorkflowManager />
+    </details>
   </div>
 }

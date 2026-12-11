@@ -354,6 +354,36 @@ test('PDF toolkit merges and extracts selected pages locally', async ({ page }) 
   expect(extracted.suggestedFilename()).toMatch(/\.pdf$/)
 })
 
+test('custom workflow previews, saves and exports a queued batch', async ({ page }) => {
+  await page.goto('/batch')
+  await page.getByText('Custom workflows and multiple jobs').click()
+  await page.getByRole('button', { name: 'Thumbnail', exact: true }).click()
+  await page.getByRole('button', { name: 'Add watermark' }).click()
+  await page.getByLabel('Workflow name').fill('Thumbnails')
+  await page.getByRole('button', { name: 'Save workflow' }).click()
+  await page.reload()
+  await page.getByText('Custom workflows and multiple jobs').click()
+  await page.getByLabel('Load saved workflow').selectOption('Thumbnails')
+  await page.getByLabel('Workflow images').setInputFiles([await imageFile(page), await imageFile(page, 'second.png')])
+  await page.getByRole('button', { name: 'Preview first image' }).click()
+  await expect(page.getByAltText('Workflow output preview')).toBeVisible()
+  await page.getByRole('button', { name: 'Queue job' }).click()
+  const job = page.getByRole('article').filter({ hasText: 'Job 2' })
+  await expect(job.getByText('Finished', { exact: false })).toBeVisible()
+  await expect(job.getByRole('button', { name: 'Download', exact: true })).toHaveCount(2)
+  await expectDownload(page, job.getByRole('button', { name: 'Download job ZIP' }), 'zip', 'PK')
+})
+
+test('manual masking exports a gradient without loading AI', async ({ page }) => {
+  await page.goto('/background-remover')
+  await upload(page, await imageFile(page))
+  await page.getByText('Gradient and mask refinement').click()
+  await page.getByRole('button', { name: 'Start manual mask' }).click()
+  await page.getByAltText('Original image for mask painting').click()
+  await page.getByRole('button', { name: 'Use gradient background' }).click()
+  await expectDownload(page, page.getByRole('button', { name: 'Download image' }), 'png', '\x89PNG')
+})
+
 test('all tool pages meet automated accessibility checks', async ({ page }) => {
   test.setTimeout(120_000)
   const failures = []
