@@ -17,7 +17,7 @@ function HelpDirectory() {
     const term = query.trim().toLocaleLowerCase()
     return tools.filter(tool => {
       const guide = seoPages[tool.path]
-      const haystack = [tool.name, tool.description, tool.group, guide?.intro, ...(guide?.steps || []), ...(guide?.faq || []).flat()].join(' ').toLocaleLowerCase()
+      const haystack = [tool.name, tool.description, tool.group, guide?.intro, ...(guide?.steps || []), ...(guide?.faq || []).flat(), ...(infoPages['/help'].sections || []).flatMap(section => section.paragraphs)].join(' ').toLocaleLowerCase()
       return !term || haystack.includes(term)
     })
   }, [query])

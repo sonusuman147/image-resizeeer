@@ -69,7 +69,7 @@ export const infoPages = {
     intro: 'Search instructions and common questions for all available image and document tools. Open a tool guide for the full workflow.',
     sections: [
       { heading: 'Getting started', paragraphs: ['Choose a tool, select an image, adjust its settings, preview the result, and download the output. Each tool lists its accepted files and any browser-dependent features.'] },
-      { heading: 'Troubleshooting', paragraphs: ['If a file is rejected, check its actual format and size against the upload control. If an export fails, try a smaller image or a supported output format. For background removal, allow the first model download to complete while online.'] },
+      { heading: 'Troubleshooting', paragraphs: ['If a file is rejected, check its actual format and size against the upload control. If an export fails, try a smaller image or a supported output format. For background removal, allow the first model download to complete while online. Encrypted PDFs must be unlocked in a trusted reader before use. OCR may miss handwriting or low-quality scans. For a failed workflow job, inspect the error beside each file and retry unfinished files.'] },
     ],
   },
 }
