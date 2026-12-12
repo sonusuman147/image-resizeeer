@@ -5,12 +5,13 @@ import { cropScreenshot, captureScreen } from '../utils/screenshotCapture'
 import { downloadBlob, formatBytes, loadImage } from '../utils/resizeImage'
 import ScreenshotCanvas from '../components/ScreenshotCanvas'
 import { cropRatios, transformScreenshot } from '../utils/screenshotAdjust'
+import { createVisualElement, updateVisualElement } from '../utils/screenshotElements'
 
 const tabs = [
   { name: 'Capture', description: 'Import an image, paste it, or choose a screen, window, or tab to capture.' },
   { name: 'Adjust', path: '/photo-editor', description: 'Open brightness, contrast, and color controls.' },
   { name: 'Draw', path: '/watermark', description: 'Add a text or logo mark to your screenshot.' },
-  { name: 'Shapes', path: '/collage', description: 'Arrange images in a custom layout.' },
+  { name: 'Shapes', description: 'Add and arrange editable shapes, callouts, labels, and stickers.' },
   { name: 'Text', path: '/watermark', description: 'Place text over an image.' },
   { name: 'Removal', path: '/background-remover', description: 'Use a manual mask or remove a portrait background.' },
   { name: 'Effects', path: '/photo-editor', description: 'Apply photo adjustments and presets.' },
@@ -35,6 +36,7 @@ export default function ScreenshotEditorPage() {
   const [adjust, setAdjust] = useState({ ratio: '', shape: 'Rectangle', width: '', height: '', locked: false, rotation: '0', flipX: false, flipY: false })
   const [annotation, setAnnotation] = useState({ tool: 'Select', color: '#4f46e5', width: 4, opacity: 100 })
   const [adjustPreview, setAdjustPreview] = useState('')
+  const [elementStyle, setElementStyle] = useState({ fill: '#6366f1', border: '#312e81', borderWidth: 2, opacity: 100, shadow: false, text: 'Label', emoji: '⭐' })
   const source = useRef(null)
   const request = useRef(0)
   const canvasRef = useRef(null)
@@ -109,6 +111,61 @@ export default function ScreenshotEditorPage() {
       return next
     })
   }
+  function addElement(kind) {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const object = createVisualElement(kind, elementStyle, canvas)
+    canvas.add(object); canvas.setActiveObject(object); canvas.requestRenderAll(); setSelected(object)
+  }
+  function changeElementStyle(key, value) {
+    const next = { ...elementStyle, [key]: value }
+    setElementStyle(next)
+    const canvas = canvasRef.current
+    const object = canvas?.getActiveObject()
+    if (object?.visualKind) {
+      updateVisualElement(object, next)
+      if (key === 'text' && object.visualKind === 'Label') object.set('text', value)
+      if (key === 'emoji' && ['Emoji', 'Sticker'].includes(object.visualKind)) object.set('text', value)
+      canvas.requestRenderAll(); setSelected(object)
+    }
+  }
+  async function duplicateElement() {
+    const canvas = canvasRef.current
+    const object = canvas?.getActiveObject()
+    if (!object?.visualKind) return
+    const copy = await object.clone(['visualKind'])
+    copy.set({ left: object.left + 20, top: object.top + 20, visualKind: object.visualKind })
+    canvas.add(copy); canvas.setActiveObject(copy); canvas.requestRenderAll(); setSelected(copy)
+  }
+  function arrangeElements(action) {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const chosen = canvas.getActiveObjects().filter(object => object.visualKind)
+    const objects = chosen.length ? chosen : canvas.getObjects().filter(object => object.visualKind)
+    if (!objects.length) return
+    const bounds = object => object.getBoundingRect()
+    if (action === 'distribute-h' || action === 'distribute-v') {
+      if (objects.length < 3) return
+      const horizontal = action === 'distribute-h'
+      const sorted = [...objects].sort((a, b) => horizontal ? bounds(a).left - bounds(b).left : bounds(a).top - bounds(b).top)
+      const first = bounds(sorted[0]), last = bounds(sorted.at(-1))
+      const start = horizontal ? first.left + first.width / 2 : first.top + first.height / 2
+      const end = horizontal ? last.left + last.width / 2 : last.top + last.height / 2
+      sorted.slice(1, -1).forEach((object, index) => {
+        const box = bounds(object)
+        const center = start + (end - start) * (index + 1) / (sorted.length - 1)
+        object.set(horizontal ? { left: object.left + center - (box.left + box.width / 2) } : { top: object.top + center - (box.top + box.height / 2) })
+        object.setCoords()
+      })
+    } else {
+      objects.forEach(object => {
+        const box = bounds(object)
+        const target = action === 'left' ? { left: object.left - box.left } : action === 'center' ? { left: object.left + canvas.width / 2 - (box.left + box.width / 2) } : action === 'right' ? { left: object.left + canvas.width - (box.left + box.width) } : action === 'top' ? { top: object.top - box.top } : action === 'middle' ? { top: object.top + canvas.height / 2 - (box.top + box.height / 2) } : { top: object.top + canvas.height - (box.top + box.height) }
+        object.set(target); object.setCoords()
+      })
+    }
+    canvas.requestRenderAll()
+  }
   async function downloadEdited() {
     const canvas = canvasRef.current
     if (!canvas || !file) return
@@ -159,6 +216,20 @@ export default function ScreenshotEditorPage() {
           <label className="text-sm">Stroke width<input className="studio-input ml-2 w-20" type="number" min="1" max="60" value={annotation.width} onChange={e => setAnnotation({ ...annotation, width: Number(e.target.value) })} /></label>
           <label className="text-sm">Opacity<input className="ml-2" type="range" min="10" max="100" value={annotation.opacity} onChange={e => setAnnotation({ ...annotation, opacity: Number(e.target.value) })} /></label>
         </div>}
+        {file && tab === 'Shapes' && <section aria-label="Visual elements" className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <div className="flex flex-wrap gap-2">{['Rectangle', 'Rounded rectangle', 'Circle', 'Ellipse', 'Triangle', 'Polygon', 'Speech bubble', 'Callout box', 'Label', 'Checkmark', 'Cross', 'Warning', 'Emoji', 'Sticker'].map(kind => <button key={kind} type="button" className="studio-input text-sm" onClick={() => addElement(kind)}>Add {kind.toLowerCase()}</button>)}</div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-sm">Fill <input type="color" value={elementStyle.fill} onChange={e => changeElementStyle('fill', e.target.value)} /></label>
+            <label className="text-sm">Border <input type="color" value={elementStyle.border} onChange={e => changeElementStyle('border', e.target.value)} /></label>
+            <label className="text-sm">Border width <input type="number" min="0" max="30" className="studio-input w-16" value={elementStyle.borderWidth} onChange={e => changeElementStyle('borderWidth', Number(e.target.value))} /></label>
+            <label className="text-sm">Opacity <input type="range" min="10" max="100" value={elementStyle.opacity} onChange={e => changeElementStyle('opacity', Number(e.target.value))} /></label>
+            <label className="text-sm"><input type="checkbox" checked={elementStyle.shadow} onChange={e => changeElementStyle('shadow', e.target.checked)} /> Shadow</label>
+            <label className="text-sm">Label text <input className="studio-input w-28" value={elementStyle.text} maxLength="80" onChange={e => changeElementStyle('text', e.target.value)} /></label>
+            <label className="text-sm">Emoji or sticker <input className="studio-input w-20" value={elementStyle.emoji} maxLength="8" onChange={e => changeElementStyle('emoji', e.target.value)} /></label>
+          </div>
+          <div className="flex flex-wrap gap-2"><button type="button" className="studio-input text-sm" onClick={duplicateElement} disabled={!selected?.visualKind}>Duplicate selected</button>{[['left', 'Align left'], ['center', 'Align center'], ['right', 'Align right'], ['top', 'Align top'], ['middle', 'Align middle'], ['bottom', 'Align bottom'], ['distribute-h', 'Distribute horizontally'], ['distribute-v', 'Distribute vertically']].map(([action, label]) => <button key={action} type="button" className="studio-input text-sm" onClick={() => arrangeElements(action)}>{label}</button>)}</div>
+          <p className="text-xs text-slate-500">Select an element to change its style. Drag or use arrow keys to reposition; use canvas handles to resize and rotate.</p>
+        </section>}
         <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] p-4 dark:bg-[repeating-conic-gradient(#334155_0%_25%,#0f172a_0%_50%)]"
           onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void importFile(event.dataTransfer.files?.[0]) }}>
           {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} cropMode={selecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}

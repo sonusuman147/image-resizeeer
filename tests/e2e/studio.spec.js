@@ -403,6 +403,26 @@ test('screenshot adjustments and annotations preserve a resettable original', as
   await expect(page.getByLabel('Interactive screenshot canvas')).toBeVisible()
 })
 
+test('screenshot visual elements can be styled, duplicated, and arranged', async ({ page }) => {
+  await page.goto('/screenshot-editor')
+  await page.getByLabel('Import image').setInputFiles(await imageFile(page, 'elements.png'))
+  await page.getByRole('button', { name: 'Shapes', exact: true }).click()
+  const panel = page.getByLabel('Visual elements')
+  for (const kind of ['rectangle', 'rounded rectangle', 'circle', 'ellipse', 'triangle', 'polygon', 'speech bubble', 'callout box', 'label', 'checkmark', 'cross', 'warning', 'emoji', 'sticker']) {
+    await panel.getByRole('button', { name: `Add ${kind}` }).click()
+  }
+  await panel.getByLabel('Fill').fill('#ff0000')
+  await panel.getByLabel('Opacity').fill('70')
+  await panel.getByLabel('Shadow').check()
+  await panel.getByRole('button', { name: 'Duplicate selected' }).click()
+  await panel.getByRole('button', { name: 'Align center' }).click()
+  await panel.getByRole('button', { name: 'Distribute horizontally' }).click()
+  await expect(page.getByLabel('Interactive screenshot canvas')).toBeVisible()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download edited PNG' }).click()
+  expect((await download).suggestedFilename()).toContain('edited.png')
+})
+
 test('custom workflow previews, saves and exports a queued batch', async ({ page }) => {
   await page.goto('/batch')
   await page.getByText('Custom workflows and multiple jobs', { exact: true }).click()
