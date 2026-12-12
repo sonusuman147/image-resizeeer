@@ -3,6 +3,25 @@ import AxeBuilder from '@axe-core/playwright'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
 
+test('screenshot assistant previews, applies, rejects, and undoes local suggestions', async ({ page }) => {
+  await page.goto('/screenshot-editor')
+  await page.getByLabel('Import image').setInputFiles(await imageFile(page, 'assistant.png'))
+  await page.getByRole('navigation', { name: 'Editor tools' }).getByRole('button', { name: 'Assistant' }).click()
+  const panel = page.getByRole('region', { name: 'Smart screenshot assistant' })
+  await panel.getByRole('button', { name: 'Analyze screenshot locally' }).click()
+  await expect(panel.getByText('Balance brightness and contrast')).toBeVisible()
+  await expect(panel.getByAltText(/Preview:/)).toBeVisible()
+  await panel.getByRole('button', { name: 'Accept suggestion' }).click()
+  await expect(panel.getByText('Applied')).toBeVisible()
+  await panel.getByRole('button', { name: 'Undo last suggestion' }).click()
+  await expect(panel.getByText('Applied')).toHaveCount(0)
+  await panel.getByRole('button', { name: /Try a contrasting background/ }).click()
+  await expect(panel.getByAltText(/Preview:/)).toBeVisible()
+  await panel.getByRole('button', { name: 'Reject' }).click()
+  await expect(panel.getByText('Rejected')).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Image properties' })).toContainText('120 × 80 pixels')
+})
+
 test('screenshot shortcuts stay scoped to canvas and mobile workspace fits', async ({ page }) => {
   await page.goto('/screenshot-editor')
   await page.getByLabel('Import image').setInputFiles(await imageFile(page, 'shortcuts.png'))
