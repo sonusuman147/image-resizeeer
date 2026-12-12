@@ -26,6 +26,7 @@ export async function safeImageSource(file) {
       if (!width || !height || width > 16384 || height > 16384 || width * height > MAX_IMAGE_PIXELS) throw new Error('This image is too large to process safely in the browser.')
     }
   }
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/svg+xml'].includes(file.type)) throw new Error('Unsupported image format.')
   if (file.type !== 'image/svg+xml') return file
   if (file.size > 2 * 1024 * 1024) throw new Error('SVG files must be 2 MB or smaller.')
   const text = await file.text()

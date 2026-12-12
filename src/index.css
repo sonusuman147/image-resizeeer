@@ -178,6 +178,9 @@ main, [data-tool-workspace], [data-tool-workspace] .grid, [data-tool-workspace] 
   [data-tool-workspace][data-panels-open="false"] [data-editing-panel] { display: none; }
 }
 @media (max-width: 767px) {
+  [data-tool-workspace] :where(input, select, textarea) { font-size: 16px; }
+  [data-tool-workspace] :where(input[type="range"], input[type="checkbox"]) { touch-action: manipulation; }
+  [data-tool-workspace] [data-editing-panel] { scroll-margin-top: 5rem; }
   .mobile-bottom-nav { position: fixed; z-index: 40; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0.3rem 0.5rem calc(0.3rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--pf-border); background: var(--pf-surface); box-shadow: 0 -4px 20px rgb(15 23 42 / .08); }
   .mobile-bottom-link { display: flex; min-height: 3rem; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; border-radius: .6rem; color: var(--pf-muted); font-size: .7rem; font-weight: 600; }
   .mobile-bottom-link-active { background: var(--pf-surface-muted); color: var(--pf-accent); }

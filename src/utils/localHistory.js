@@ -144,7 +144,17 @@ export function saveWatermarkPreset(name, settings) {
 export function deleteWatermarkPreset(id) { update(current => ({ ...current, watermarkPresets: current.watermarkPresets.filter(item => item.id !== id) })) }
 export function deletePreset(id) { update(current => ({ ...current, presets: current.presets.filter(item => item.id !== id) })) }
 export function clearHistory() { storageEpoch++; update(current => ({ ...current, visits: [], exports: [] })); return clearOutputs() }
-export function clearAllLocalData() { storageEpoch++; cache = empty(); try { localStorage.removeItem(KEY) } catch {} window.dispatchEvent(new Event(EVENT)); return clearOutputs() }
+export function clearAllLocalData() {
+  storageEpoch++
+  cache = empty()
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('pixelfit') || key.startsWith('pixelFit')) localStorage.removeItem(key)
+    }
+  } catch {}
+  window.dispatchEvent(new Event(EVENT))
+  return clearOutputs()
+}
 export function setImageStorage(enabled) {
   if (!enabled) storageEpoch++
   update(current => ({ ...current, storeImages: enabled === true, exports: enabled ? current.exports : current.exports.map(item => ({ ...item, stored: false })) }))
