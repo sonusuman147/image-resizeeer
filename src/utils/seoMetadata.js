@@ -21,11 +21,5 @@ export function seoFor(pathname, origin = SITE_URL) {
       ],
     })
   }
-  if (page.faq) {
-    jsonLd.push({
-      '@context': 'https://schema.org', '@type': 'FAQPage',
-      mainEntity: page.faq.map(([question, answer]) => ({ '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer } })),
-    })
-  }
   return { ...page, path, url, image, jsonLd }
 }

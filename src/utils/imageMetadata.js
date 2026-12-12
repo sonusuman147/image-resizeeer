@@ -93,6 +93,8 @@ export async function cleanImage(image, mime, quality = 0.92) {
   if (mime === 'image/jpeg') { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height) }
   ctx.drawImage(image, 0, 0)
   const blob = await encodeCanvas(canvas, mime, quality)
+  canvas.width = 0
+  canvas.height = 0
   const scan = scanMetadata(new Uint8Array(await blob.arrayBuffer()))
   if (scan.mime !== mime || hasSensitiveMetadata(scan.found)) throw new Error('The browser output still contains metadata or has the wrong format. Download was blocked.')
   return { blob, scan }

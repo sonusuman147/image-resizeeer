@@ -1,4 +1,4 @@
-# PixelFit Studio 2.0
+# PixelFit Studio 3.0
 
 PixelFit Studio is an installable, browser-based image editing workspace. Image editing and document generation run locally in the browser; the app has no image upload API or account system. The [hosted site](https://image-resizeeer.vercel.app/) provides application files and an optional background-removal model.
 
@@ -8,7 +8,9 @@ PixelFit Studio is an installable, browser-based image editing workspace. Image 
 | --- | --- |
 | Image essentials | Resize, Compress, Crop, Rotate & Flip, Convert, Batch Processing |
 | Creative | Passport Photo Maker, Background Remover, Photo Editor, Collage & Merge, Watermark |
-| Documents | Image to PDF, Metadata Viewer & Remover, Document Tools (signature, exam photo, document compression, photo and signature joining, custom KB) |
+| Documents | Image to PDF, PDF Toolkit, OCR Image to Text, Metadata Viewer & Remover, Document Tools (signature, exam photo, document compression, photo and signature joining, custom KB) |
+
+Batch Processing also includes saved workflows with resize, crop, compress, convert, and text watermark steps. Jobs show per-file results and can be downloaded as ZIP files. Background removal supports a manual mask and gradient backgrounds. Generative object removal is not part of this release.
 
 The studio also includes searchable tools and help, light/dark/system themes, recent-tool history, local presets and favorites, responsive layouts, and an offline-capable PWA. Each tool has a dedicated URL with instructions and FAQs. Background removal uses on-device person segmentation after an initial model download of about 15 MB; results depend on the image and device.
 
@@ -46,6 +48,8 @@ npm run preview
 npm test                 # Vitest, Playwright, production build, SEO checks
 npm run test:unit       # image and filename utilities
 npm run test:e2e        # browser workflows and accessibility
+npm run build            # production bundle and SEO HTML
+npm run test:seo         # route metadata and social image checks
 npm audit --omit=dev    # production dependency audit
 ```
 

@@ -6,7 +6,7 @@ export const BACKGROUND_FORMATS = { 'image/png': 'png', 'image/webp': 'webp', 'i
 export function renderBackground(image, mask, options, backgroundImage = null, previewMax = null) {
   if (!image || !validDimensions(image.naturalWidth, image.naturalHeight)) throw new Error('The source image has unsupported dimensions.')
   if (!mask || !mask.width || !mask.height || mask.values.length !== mask.width * mask.height) throw new Error('Run background removal first.')
-  if (!['transparent', 'solid', 'image'].includes(options.mode)) throw new Error('Choose a background style.')
+  if (!['transparent', 'solid', 'gradient', 'image'].includes(options.mode)) throw new Error('Choose a background style.')
   if (!(options.format in BACKGROUND_FORMATS)) throw new Error('Choose PNG, WebP, or JPG output.')
   if (options.mode === 'transparent' && options.format === 'image/jpeg') throw new Error('JPG cannot preserve transparency. Choose PNG or WebP.')
   if (options.mode === 'image' && !backgroundImage) throw new Error('Choose a replacement background image.')
@@ -17,6 +17,13 @@ export function renderBackground(image, mask, options, backgroundImage = null, p
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
   const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('Canvas is unavailable.')
   if (options.mode === 'solid' || options.format === 'image/jpeg') { ctx.fillStyle = options.color; ctx.fillRect(0, 0, width, height) }
+  if (options.mode === 'gradient') {
+    const gradient = ctx.createLinearGradient(0, 0, width, height)
+    gradient.addColorStop(0, options.color)
+    gradient.addColorStop(1, options.endColor || '#818cf8')
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, width, height)
+  }
   if (options.mode === 'image') {
     const scale = Math.max(width / backgroundImage.naturalWidth, height / backgroundImage.naturalHeight)
     const w = backgroundImage.naturalWidth * scale, h = backgroundImage.naturalHeight * scale
@@ -26,7 +33,10 @@ export function renderBackground(image, mask, options, backgroundImage = null, p
   const maskCtx = maskCanvas.getContext('2d'); if (!maskCtx) throw new Error('Canvas is unavailable.')
   const maskPixels = maskCtx.createImageData(mask.width, mask.height)
   for (let i = 0; i < mask.values.length; i++) {
-    const p = Math.min(1, Math.max(0, (mask.values[i] - 0.15) / 0.7))
+    const span = (options.softness ?? 70) / 100
+    const threshold = (options.threshold ?? 50) / 100
+    const value = mask.values[i]
+    const p = value === 0 || value === 1 ? value : Math.min(1, Math.max(0, (value - threshold) / span + 0.5))
     maskPixels.data[i * 4 + 3] = Math.round((p * p * (3 - 2 * p)) * 255)
   }
   maskCtx.putImageData(maskPixels, 0, 0)

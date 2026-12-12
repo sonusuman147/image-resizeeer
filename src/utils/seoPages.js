@@ -48,11 +48,11 @@ export const seoPages = {
     faq: [['Can I convert HEIC or TIFF?', 'Only when the current browser can decode the input; unsupported formats are reported.'], ['Does JPG support transparency?', 'No. Transparent areas receive the selected background color.']],
   },
   '/batch': {
-    title: 'Batch Image Resizer and Converter | PixelFit Studio',
-    description: 'Process multiple images locally with batch resizing, compression, conversion, and renaming. Download files individually or as a ZIP.',
-    intro: 'Apply shared settings to a group of images and override individual files when needed. Processing uses controlled concurrency to limit browser memory use.',
-    steps: ['Add multiple images by browsing, dropping, or pasting.', 'Set shared size, format, quality, and naming options; adjust individual items if needed.', 'Process the batch and download each file or one ZIP archive.'],
-    faq: [['Can I change the order?', 'Yes. Use the reorder controls beside each image.'], ['Are files uploaded?', 'No. Batch processing runs in this browser.']],
+    title: 'Batch Processing and Image Workflows | PixelFit Studio',
+    description: 'Queue local image jobs or save workflows combining resize, crop, compress, convert, and text watermark steps. Export results as ZIP.',
+    intro: 'Use the standard batch controls or build an ordered workflow. Saved workflows store settings locally. Each job reports its file results and errors.',
+    steps: ['Add images to the batch, or expand Custom workflows and multiple jobs.', 'Choose a preset or add and reorder workflow steps, then preview the first image.', 'Queue the job, review per-file results, and download images or a ZIP.'],
+    faq: [['Can I retry failed files?', 'Yes. Use Retry unfinished files in a completed workflow job.'], ['Does the workflow overwrite my originals?', 'No. It creates new output files in your browser.']],
   },
   '/passport-photo': {
     title: 'Passport Photo Maker and Printable Sheets | PixelFit Studio',
@@ -65,7 +65,7 @@ export const seoPages = {
     title: 'On-Device Portrait Background Remover | PixelFit Studio',
     description: 'Remove or replace a portrait background on your device. Export transparency or a new background after an initial AI model download.',
     intro: 'Segment a person from the background using a model that runs on your device. The first use downloads model files; performance depends on your browser and hardware.',
-    steps: ['Open the tool while online to load its model, then upload a portrait.', 'Remove the background and choose transparency, a color, or another image.', 'Compare the result and download a supported output format.'],
+    steps: ['Upload a portrait and run background removal, or start a manual mask.', 'Refine the mask with the brush and edge controls, then choose transparency, a color, gradient, or another image.', 'Compare the result and download a supported output format.'],
     faq: [['Does my photo leave my device?', 'No. Inference runs locally in your browser.'], ['Will it work offline?', 'After the model files have been downloaded and cached, supported browsers can run it offline.']],
   },
   '/photo-editor': {

@@ -8,6 +8,7 @@ import { seoFor } from '../src/utils/seoMetadata.js'
 const read = path => readFile(resolve(path), 'utf8')
 const vercel = JSON.parse(await read('vercel.json'))
 const rewrites = new Map(vercel.rewrites.map(item => [item.source, item.destination]))
+assert.equal(new Set(vercel.rewrites.map(item => item.source)).size, vercel.rewrites.length, 'duplicate route rewrites')
 const sitemap = await read('dist/sitemap.xml')
 const robots = await read('dist/robots.txt')
 assert(robots.includes(`Sitemap: ${SITE_URL}/sitemap.xml`))
@@ -18,9 +19,12 @@ for (const [path, config] of Object.entries(seoPages)) {
   assert(html.includes(`<title>${page.title}</title>`), `${path} title`)
   assert(html.includes(`rel="canonical" href="${page.url}"`), `${path} canonical`)
   assert(html.includes(`property="og:image" content="${page.image}"`), `${path} social image`)
+  assert(html.includes(`property="og:title" content="${page.title}"`), `${path} social title`)
+  assert(html.includes(`name="twitter:image" content="${page.image}"`), `${path} Twitter image`)
   assert(html.includes('type="application/ld+json"'), `${path} structured data`)
   assert(html.includes(`name="robots" content="${config.noindex ? 'noindex, nofollow' : 'index, follow'}"`), `${path} robots meta`)
   assert.equal(sitemap.includes(`<loc>${page.url}</loc>`), !config.noindex, `${path} sitemap entry`)
+  assert(!page.jsonLd.some(item => item['@type'] === 'FAQPage'), `${path} unsupported FAQ rich-result claim`)
   if (path !== '/') {
     assert.equal(rewrites.get(path), `/seo/${path.slice(1)}.html`, `${path} Vercel rewrite`)
     if (config.faq) {
