@@ -25,6 +25,7 @@ const toolPages = {
   '/pdf-tools': lazy(() => import('./pages/PdfToolsPage')),
   '/watermark': lazy(() => import('./pages/WatermarkPage')),
   '/photo-editor': lazy(() => import('./pages/PhotoEditorPage')),
+  '/screenshot-editor': lazy(() => import('./pages/ScreenshotEditorPage')),
   '/background-remover': lazy(() => import('./pages/BackgroundRemoverPage')),
   '/metadata': lazy(() => import('./pages/MetadataPage')),
   '/collage': lazy(() => import('./pages/CollagePage')),

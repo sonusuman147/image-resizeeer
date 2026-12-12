@@ -75,6 +75,13 @@ export const seoPages = {
     steps: ['Upload a photo and choose a preset or individual adjustment.', 'Use zoom, before and after comparison, undo, or reset to review changes.', 'Export the edited image when it looks right.'],
     faq: [['Is the original modified?', 'No. Adjustments apply to the preview and exported copy.'], ['Can I undo edits?', 'Yes. Use undo and redo or reset all adjustments.']],
   },
+  '/screenshot-editor': {
+    title: 'Screenshot Capture and Editor | PixelFit Studio',
+    description: 'Capture a screen, window, or browser tab with permission, import or paste an image, and crop a selected region locally.',
+    intro: 'Choose what to share in the browser capture prompt, or import an image. Inspect it, select a region, and download the cropped result.',
+    steps: ['Choose New screenshot, or import, drop, or paste an image.', 'Drag over the image after selecting a region, then crop if needed.', 'Review the dimensions and download the image, or open another PixelFit tool.'],
+    faq: [['Can the site capture without permission?', 'No. Your browser shows its screen sharing prompt only after you choose New screenshot.'], ['Where is my screenshot processed?', 'The captured frame is processed in your browser.']],
+  },
   '/collage': {
     title: 'Image Collage and Merge Tool | PixelFit Studio',
     description: 'Combine images in horizontal, vertical, grid, or custom layouts. Adjust spacing, crops, positioning, and output dimensions locally.',

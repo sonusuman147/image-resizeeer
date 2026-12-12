@@ -30,6 +30,7 @@
     { "source": "/passport-photo", "destination": "/seo/passport-photo.html" },
     { "source": "/background-remover", "destination": "/seo/background-remover.html" },
     { "source": "/photo-editor", "destination": "/seo/photo-editor.html" },
+    { "source": "/screenshot-editor", "destination": "/seo/screenshot-editor.html" },
     { "source": "/collage", "destination": "/seo/collage.html" },
     { "source": "/watermark", "destination": "/seo/watermark.html" },
     { "source": "/image-to-pdf", "destination": "/seo/image-to-pdf.html" },
