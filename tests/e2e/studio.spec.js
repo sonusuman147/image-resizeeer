@@ -3,6 +3,46 @@ import AxeBuilder from '@axe-core/playwright'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
 
+test('screenshot shortcuts stay scoped to canvas and mobile workspace fits', async ({ page }) => {
+  await page.goto('/screenshot-editor')
+  await page.getByLabel('Import image').setInputFiles(await imageFile(page, 'shortcuts.png'))
+  await page.getByRole('button', { name: 'Shortcuts' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+  await dialog.getByRole('searchbox', { name: 'Search shortcuts' }).fill('duplicate')
+  await expect(dialog.getByText('Duplicate selected object')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'Add rectangle' }).click()
+  const canvas = page.locator('canvas.upper-canvas')
+  await canvas.click({ position: { x: 45, y: 35 } })
+  await page.keyboard.press('Control+d')
+  await page.getByRole('navigation', { name: 'Editor tools' }).getByRole('button', { name: 'Layers' }).click()
+  const copy = page.getByRole('region', { name: 'Screenshot layers' }).getByRole('textbox', { name: /Name for .*copy/ })
+  await expect(copy).toBeVisible()
+  await canvas.click({ position: { x: 45, y: 35 } })
+  await page.keyboard.press('Control+z')
+  await expect(copy).toHaveCount(0)
+  await page.keyboard.press('Control+y')
+  await expect(copy).toBeVisible()
+  await canvas.click({ button: 'right', position: { x: 45, y: 35 } })
+  await expect(page.getByRole('menu', { name: 'Canvas actions' })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Deselect' }).click()
+  for (const [width, height] of [[320, 720], [390, 844], [768, 1024], [844, 390]]) {
+    await page.setViewportSize({ width, height })
+    await expect(page.getByRole('button', { name: 'Hide editing settings' })).toBeVisible()
+    await page.getByRole('button', { name: 'Hide editing settings' }).click()
+    await expect(page.getByRole('button', { name: 'Show editing settings' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 2)
+    await page.getByRole('button', { name: 'Show editing settings' }).click()
+  }
+  await page.evaluate(() => {
+    const viewport = document.querySelector('[aria-label="Canvas viewport"]')
+    const pointer = (type, id, x) => viewport.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: id, clientX: x, clientY: 80 }))
+    pointer('pointerdown', 1, 40); pointer('pointerdown', 2, 90); pointer('pointermove', 2, 140)
+    pointer('pointerup', 1, 40); pointer('pointerup', 2, 140)
+  })
+  await expect(page.getByText('200%', { exact: true })).toBeVisible()
+})
+
 test('screenshot history, local projects, and export formats work', async ({ page }) => {
   await page.goto('/screenshot-editor')
   await page.getByLabel('Import image').setInputFiles(await imageFile(page, 'history.png'))
