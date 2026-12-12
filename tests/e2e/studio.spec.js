@@ -3,6 +3,24 @@ import AxeBuilder from '@axe-core/playwright'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
 
+test('screenshot effects and beautifier preview and export without changing the source', async ({ page }) => {
+  await page.goto('/screenshot-editor')
+  await page.getByLabel('Import image').setInputFiles(await imageFile(page, 'effects-source.png'))
+  await page.getByRole('navigation', { name: 'Editor tools' }).getByRole('button', { name: 'Effects' }).click()
+  const effects = page.getByRole('region', { name: 'Screenshot effects' })
+  await effects.getByRole('slider', { name: 'Brightness' }).fill('35')
+  await expect(effects.getByAltText('Screenshot with current effects')).toBeVisible()
+  await effects.getByRole('button', { name: 'Reset effects' }).click()
+  await expect(effects.getByRole('slider', { name: 'Brightness' })).toHaveValue('0')
+  await page.getByRole('navigation', { name: 'Editor tools' }).getByRole('button', { name: 'Beautify' }).click()
+  const beautifier = page.getByRole('region', { name: 'Screenshot beautifier' })
+  await beautifier.getByRole('combobox', { name: 'Presentation preset' }).selectOption('Social square')
+  await expect(beautifier.getByAltText('Live beautified screenshot preview')).toBeVisible()
+  const download = await expectDownload(page, beautifier.getByRole('button', { name: 'Download beautified PNG' }), 'png', '\x89PNG')
+  expect(download.suggestedFilename()).toContain('-beautified')
+  await expect(page.getByRole('complementary', { name: 'Image properties' }).getByText('120 × 80 pixels')).toBeVisible()
+})
+
 async function imageFile(page, name = 'sample.png', color = '#4f46e5') {
   const base64 = await page.evaluate(colorValue => {
     const canvas = document.createElement('canvas')

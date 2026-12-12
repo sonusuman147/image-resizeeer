@@ -19,6 +19,10 @@ import { createManualMask, paintMaskStroke } from '../utils/screenshotMask'
 import { segmentScreenshot } from '../utils/screenshotAi'
 import ScreenshotOcrEditPanel from '../components/ScreenshotOcrEditPanel'
 import ScreenshotAiPanel from '../components/ScreenshotAiPanel'
+import ScreenshotEffectsPanel from '../components/ScreenshotEffectsPanel'
+import ScreenshotBeautifierPanel from '../components/ScreenshotBeautifierPanel'
+import { effectDefaults, hasEffects, renderScreenshotEffects } from '../utils/screenshotEffects'
+import { beautifyDefaults, renderBeautified } from '../utils/screenshotBeautify'
 
 function syncCutoutLayer(canvas, image, mask, options) {
   const base = canvas.getObjects().find(object => object.layerRole === 'background')
@@ -47,7 +51,8 @@ const tabs = [
   { name: 'Shapes', description: 'Add and arrange editable shapes, callouts, labels, and stickers.' },
   { name: 'Text', description: 'Add editable text with typography, outlines, and local fonts.' },
   { name: 'Removal', description: 'Redact selected screenshot regions locally.' },
-  { name: 'Effects', path: '/photo-editor', description: 'Apply photo adjustments and presets.' },
+  { name: 'Effects', description: 'Apply non-destructive filters to the full screenshot or a selected region.' },
+  { name: 'Beautify', description: 'Present your screenshot on a polished background or device frame.' },
   { name: 'AI', description: 'Remove a person background locally or refine a manual mask.' },
   { name: 'Layers', description: 'Organize, group, and protect screenshot editing objects.' },
   { name: 'OCR', description: 'Recognize screenshot text on your device.' },
@@ -98,6 +103,16 @@ export default function ScreenshotEditorPage() {
   const [aiBusy, setAiBusy] = useState(false)
   const [aiProgress, setAiProgress] = useState(null)
   const [aiPreview, setAiPreview] = useState('')
+  const [effects, setEffects] = useState(effectDefaults)
+  const [effectRegion, setEffectRegion] = useState(null)
+  const [effectSelecting, setEffectSelecting] = useState(false)
+  const [effectPreview, setEffectPreview] = useState('')
+  const [beautify, setBeautify] = useState(beautifyDefaults)
+  const [beautifyPreview, setBeautifyPreview] = useState('')
+  const [backgroundImage, setBackgroundImage] = useState(null)
+  const [backgroundName, setBackgroundName] = useState('')
+  const [savedPresets, setSavedPresets] = useState(() => { try { return JSON.parse(localStorage.getItem('pixelFitBeautifyPresets') || '{}') } catch { return {} } })
+  const backgroundUrl = useRef(null)
   const fontsRef = useRef([])
   const aiAbort = useRef(null)
   const aiRequest = useRef(0)
@@ -124,7 +139,8 @@ export default function ScreenshotEditorPage() {
     setSelectedIds(canvasRef.current?.getActiveObjects().map(item => item.layerId) || [])
     if (object instanceof Textbox) setTextStyle(textStyleFromObject(object))
   }, [])
-  const onCropRegion = useCallback(value => setRegion(value), [])
+  const onCropRegion = useCallback(value => { if (effectSelecting) { setEffectRegion(value); setEffectSelecting(false) } else setRegion(value) }, [effectSelecting])
+  useEffect(() => () => { if (backgroundUrl.current) URL.revokeObjectURL(backgroundUrl.current) }, [])
   useEffect(() => () => { request.current++; if (source.current) URL.revokeObjectURL(source.current) }, [])
   useEffect(() => () => { ocrRequest.current++; ocrWorker.current?.terminate(); aiRequest.current++; aiAbort.current?.abort() }, [])
   useEffect(() => () => { fontsRef.current.forEach(({ face, url }) => { document.fonts.delete(face); URL.revokeObjectURL(url) }) }, [])
@@ -185,6 +201,24 @@ export default function ScreenshotEditorPage() {
     } catch (cause) { setError(cause.message) }
     return () => { cancelled = true; if (previewUrl) URL.revokeObjectURL(previewUrl) }
   }, [image, mask, maskOptions])
+  useEffect(() => {
+    if (!image || !canvasRef.current || (tab !== 'Effects' && tab !== 'Beautify')) return
+    let cancelled = false, previewUrl = ''
+    const timer = window.setTimeout(async () => {
+      let flattened, effected, output
+      try {
+        flattened = rasterizeEditor(canvasRef.current, image.naturalWidth, image.naturalHeight)
+        effected = renderScreenshotEffects(flattened, effects, effectRegion, 900)
+        output = tab === 'Beautify' ? renderBeautified(effected, beautify, backgroundImage, 950) : effected
+        const blob = await encodeCleanPng(output)
+        if (cancelled) return
+        previewUrl = URL.createObjectURL(blob)
+        if (tab === 'Beautify') setBeautifyPreview(previewUrl); else setEffectPreview(previewUrl)
+      } catch (cause) { if (!cancelled) setError(cause.message) }
+      finally { if (flattened) flattened.width = flattened.height = 0; if (effected && effected !== output) effected.width = effected.height = 0; if (output) output.width = output.height = 0 }
+    }, 220)
+    return () => { cancelled = true; window.clearTimeout(timer); if (previewUrl) URL.revokeObjectURL(previewUrl); setEffectPreview(''); setBeautifyPreview('') }
+  }, [image, tab, effects, effectRegion, beautify, backgroundImage, previewVersion])
 
   async function importFile(nextFile, preserveOriginal = false) {
     if (!nextFile) return
@@ -197,7 +231,7 @@ export default function ScreenshotEditorPage() {
       source.current = loaded.url
       ocrRequest.current++; ocrWorker.current?.terminate(); ocrWorker.current = null
       aiRequest.current++; aiAbort.current?.abort(); aiAbort.current = null
-      setFile(nextFile); setImage(loaded.img); setUrl(loaded.url); setRegion(null); setSelecting(false); setSelected(null); setSelectedIds([])
+      setFile(nextFile); setImage(loaded.img); setUrl(loaded.url); setRegion(null); setSelecting(false); setEffectRegion(null); setEffectSelecting(false); setEffects(effectDefaults); setSelected(null); setSelectedIds([])
       setRedactionZones([]); setRedactionDrawing(false); setOcrLines([]); setSelectedOcrId(null); setOcrProgress(''); setOcrBusy(false)
       setOcrEdit(null); setSampleTarget(''); setMask(null); setMaskHistory([]); setMaskPainting(false); setAiBusy(false); setAiProgress(null)
       if (!preserveOriginal) setOriginal(nextFile)
@@ -411,7 +445,28 @@ export default function ScreenshotEditorPage() {
     }
     canvas.requestRenderAll()
   }
-  async function downloadEdited(transparent = false) {
+  async function chooseBeautifyBackground(nextFile) {
+    if (!nextFile) return
+    try {
+      const loaded = await loadImage(nextFile)
+      if (backgroundUrl.current) URL.revokeObjectURL(backgroundUrl.current)
+      backgroundUrl.current = loaded.url
+      setBackgroundImage(loaded.img); setBackgroundName(nextFile.name); setError('')
+    } catch (cause) { setError(cause.message) }
+  }
+  function saveBeautifyPreset() {
+    const name = window.prompt('Preset name')?.trim()
+    if (!name) return
+    const next = { ...savedPresets, [name]: beautify }
+    localStorage.setItem('pixelFitBeautifyPresets', JSON.stringify(next)); setSavedPresets(next)
+  }
+  function deleteBeautifyPreset() {
+    const name = window.prompt('Saved preset name to delete')?.trim()
+    if (!name || !savedPresets[name]) return
+    const next = { ...savedPresets }; delete next[name]
+    localStorage.setItem('pixelFitBeautifyPresets', JSON.stringify(next)); setSavedPresets(next)
+  }
+  async function downloadEdited(transparent = false, beautified = false) {
     const canvas = canvasRef.current
     if (!canvas || !file) return
     setBusy(true); setError('')
@@ -431,12 +486,16 @@ export default function ScreenshotEditorPage() {
           overlays.width = overlays.height = 0
         } finally { if (cutout) cutout.visible = cutoutVisible }
       } else flattened = rasterizeEditor(canvas, image.naturalWidth, image.naturalHeight)
-      const output = applyRedactions(flattened, redactionZones, privacySafe)
+      const effected = hasEffects(effects) ? renderScreenshotEffects(flattened, effects, effectRegion) : flattened
+      const output = applyRedactions(effected, redactionZones, privacySafe)
+      if (effected !== flattened) effected.width = effected.height = 0
       flattened.width = flattened.height = 0
-      const blob = await encodeCleanPng(output)
+      const finalImage = beautified ? renderBeautified(output, beautify, backgroundImage) : output
+      const blob = await encodeCleanPng(finalImage)
+      if (finalImage !== output) finalImage.width = finalImage.height = 0
       output.width = output.height = 0
       const modified = canvas.getObjects().some(object => object.visualKind === 'OCR replacement text')
-      downloadBlob(blob, file.name.replace(/\.[^.]+$/, '') + (transparent && mask ? '-transparent.png' : privacySafe ? '-privacy-clean.png' : modified ? '-modified-screenshot.png' : '-edited.png'))
+      downloadBlob(blob, file.name.replace(/\.[^.]+$/, '') + (beautified ? '-beautified.png' : transparent && mask ? '-transparent.png' : privacySafe ? '-privacy-clean.png' : modified ? '-modified-screenshot.png' : '-edited.png'))
     } catch (cause) { setError(cause.message) }
     finally { if (base) { base.visible = wasVisible; canvas.requestRenderAll() } setBusy(false) }
   }
@@ -490,11 +549,13 @@ export default function ScreenshotEditorPage() {
         {file && tab === 'Text' && <ScreenshotTextPanel style={textStyle} onChange={changeTextStyle} onAdd={addText} onFontUpload={uploadFont} customFonts={customFonts} selectedText={selected instanceof Textbox} />}
         {file && tab === 'Layers' && <ScreenshotLayersPanel canvas={canvasRef.current} layers={layers} selectedIds={selectedIds} onRefresh={onLayersChange} />}
         {file && tab === 'Removal' && <ScreenshotRemovalPanel settings={redaction} onChange={(key, value) => setRedaction(current => ({ ...current, [key]: value }))} drawing={redactionDrawing} onDrawing={value => { setRedactionDrawing(value); setSelecting(false) }} zones={redactionZones} onRemove={id => setRedactionZones(current => current.filter(zone => zone.id !== id))} onClear={() => setRedactionZones([])} preview={redactionPreview} privacySafe={privacySafe} onPrivacySafe={setPrivacySafe} suggestions={sensitiveSuggestions} onAddSuggestion={addSensitiveSuggestion} onScan={() => { if (!ocrLines.length) void recognizeScreenshot(); else setOcrProgress(`Found ${sensitiveSuggestions.length} sensitive text suggestions`) }} scanning={ocrBusy} />}
+        {file && tab === 'Effects' && <ScreenshotEffectsPanel settings={effects} onChange={setEffects} region={effectRegion} selecting={effectSelecting} onSelect={() => { setEffectSelecting(value => !value); setSelecting(false); setRegion(null) }} onClearRegion={() => setEffectRegion(null)} onReset={() => { setEffects(effectDefaults); setEffectRegion(null); setEffectSelecting(false) }} preview={effectPreview} />}
+        {file && tab === 'Beautify' && <ScreenshotBeautifierPanel settings={beautify} onChange={setBeautify} preview={beautifyPreview} onDownload={() => downloadEdited(false, true)} onBackground={chooseBeautifyBackground} backgroundName={backgroundName} saved={savedPresets} onSave={saveBeautifyPreset} onDelete={deleteBeautifyPreset} busy={busy} />}
         {file && tab === 'OCR' && ocrEdit && <ScreenshotOcrEditPanel edit={ocrEdit} onChange={(key, value) => setOcrEdit(current => ({ ...current, [key]: value }))} onCover={coverOcrRegion} onAddText={addOcrReplacement} sampling={sampleTarget} onSample={setSampleTarget} originalUrl={url} editedUrl={editedPreview} dimensions={{ width: image.naturalWidth, height: image.naturalHeight }} onRefresh={() => setPreviewVersion(value => value + 1)} />}
         {file && tab === 'AI' && <ScreenshotAiPanel mask={mask} busy={aiBusy} progress={aiProgress} onProcess={processAi} onCancel={cancelAi} onManual={() => { setMaskHistory(current => mask ? [...current, mask].slice(-10) : current); setMask(createManualMask(image.naturalWidth, image.naturalHeight)); setMaskPainting(false) }} onUndo={undoMask} canUndo={maskHistory.length > 0} onReset={resetAi} painting={maskPainting} onPainting={value => { setMaskPainting(value); setSelecting(false) }} brush={maskBrush} onBrush={setMaskBrush} brushSize={maskBrushSize} onBrushSize={setMaskBrushSize} softness={maskOptions.softness} threshold={maskOptions.threshold} onSoftness={value => setMaskOptions(current => ({ ...current, softness: value }))} onThreshold={value => setMaskOptions(current => ({ ...current, threshold: value }))} onTransparent={() => downloadEdited(true)} onCleanup={() => { setTab('Removal'); setRedaction(current => ({ ...current, mode: 'Solid' })); setRedactionDrawing(true); setMaskPainting(false) }} preview={aiPreview} originalUrl={url} dimensions={{ width: image.naturalWidth, height: image.naturalHeight }} />}
         <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] p-4 dark:bg-[repeating-conic-gradient(#334155_0%_25%,#0f172a_0%_50%)]"
           onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void importFile(event.dataTransfer.files?.[0]) }}>
-          {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} onLayersChange={onLayersChange} onCanvasChange={onCanvasChange} cropMode={selecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} redactionEnabled={tab === 'Removal' && redactionDrawing} redactionShape={redaction.shape} redactionZones={redactionZones} onRedactionRegion={addRedactionRegion} ocrLines={tab === 'OCR' ? ocrLines : []} selectedOcrId={selectedOcrId} onSelectOcr={selectOcrLine} sampleColorEnabled={tab === 'OCR' && !!sampleTarget} onSampleColor={sampleOcrColor} maskPainting={tab === 'AI' && maskPainting} maskBrushSize={maskBrushSize} onMaskStroke={paintMask} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}
+          {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} onLayersChange={onLayersChange} onCanvasChange={onCanvasChange} cropMode={selecting || effectSelecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} redactionEnabled={tab === 'Removal' && redactionDrawing} redactionShape={redaction.shape} redactionZones={redactionZones} onRedactionRegion={addRedactionRegion} ocrLines={tab === 'OCR' ? ocrLines : []} selectedOcrId={selectedOcrId} onSelectOcr={selectOcrLine} sampleColorEnabled={tab === 'OCR' && !!sampleTarget} onSampleColor={sampleOcrColor} maskPainting={tab === 'AI' && maskPainting} maskBrushSize={maskBrushSize} onMaskStroke={paintMask} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}
         </div>
         {file && <div className="flex flex-wrap gap-2"><button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(!selecting); setRedactionDrawing(false); setRegion(null) }}><Crop size={16} aria-hidden="true" />{selecting ? 'Cancel region' : 'Select region'}</button>{region?.width > 0 && region?.height > 0 && <button type="button" className="studio-button" onClick={applyCrop} disabled={busy}>Crop to region</button>}<button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(false); setRegion(null) }}><RotateCcw size={16} aria-hidden="true" />Clear selection</button></div>}
       </div>
