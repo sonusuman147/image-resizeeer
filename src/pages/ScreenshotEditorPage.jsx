@@ -189,7 +189,8 @@ export default function ScreenshotEditorPage() {
       if (!object.layerName) object.layerName = object.layerRole ? 'Original screenshot' : object.visualKind || object.type || 'Object'
     })
     setLayers([...objects].reverse().map(object => ({ object, id: object.layerId, name: object.layerName, base: !!object.layerRole })))
-    if (objects.some(object => !object.layerRole)) scheduleHistory('Layer change')
+    scheduleHistory('Layer change')
+    setPreviewVersion(value => value + 1)
   }, [scheduleHistory])
   const onCanvasReady = useCallback(canvas => {
     canvasRef.current = canvas; onLayersChange(canvas)

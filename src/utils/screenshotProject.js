@@ -25,7 +25,17 @@ export function validateProject(project) {
   if (project?.version !== PROJECT_VERSION || !project.file?.blob || !Array.isArray(project.canvas?.objects)) throw new Error('Invalid or unsupported screenshot project.')
   if (project.file.blob.size > 25 * 1024 * 1024) throw new Error('Project image exceeds the 25 MB limit.')
   if (project.canvas.objects.length > 1000) throw new Error('Project has too many editing objects.')
-  for (const object of project.canvas.objects) if (object.src && object.layerRole !== 'background' && !String(object.src).startsWith('data:image/')) throw new Error('Project contains an unsupported external image reference.')
+  function validateResource(value, key = '', depth = 0) {
+    if (depth > 30) throw new Error('Project nesting exceeds the supported limit.')
+    if (!value || typeof value !== 'object') return
+    for (const [name, item] of Object.entries(value)) {
+      if (['src', 'href', 'source'].includes(name) && typeof item === 'string' && !/^data:image\/(png|jpeg|webp|gif|bmp);base64,/i.test(item)) {
+        if (!(name === 'src' && value.layerRole === 'background' && depth === 1)) throw new Error('Project contains an unsupported external image reference.')
+      }
+      validateResource(item, name, depth + 1)
+    }
+  }
+  project.canvas.objects.forEach(object => validateResource(object, '', 1))
   return project
 }
 
@@ -43,7 +53,8 @@ async function transaction(mode, action) {
   try { return await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, mode), store = tx.objectStore(STORE)
     const request = action(store)
-    request.onsuccess = () => resolve(request.result)
+    tx.oncomplete = () => resolve(request.result)
+    tx.onabort = () => reject(tx.error || new Error('Project storage transaction was aborted.'))
     request.onerror = () => reject(request.error)
     tx.onerror = () => reject(tx.error)
   }) } finally { db.close() }

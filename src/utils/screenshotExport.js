@@ -16,7 +16,6 @@ export function renderScreenshotExport({ canvas, image, mask, maskOptions, effec
       const overlay = rasterizeEditor(canvas, image.naturalWidth, image.naturalHeight)
       flattened.getContext('2d').drawImage(overlay, 0, 0); overlay.width = overlay.height = 0
     } else {
-      if (settings.transparent && base) base.visible = false
       flattened = rasterizeEditor(canvas, image.naturalWidth, image.naturalHeight)
     }
     effected = hasEffects(effects) ? renderScreenshotEffects(flattened, effects, effectRegion) : flattened
