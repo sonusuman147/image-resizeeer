@@ -8,8 +8,10 @@ const regularPolygon = (sides, radius) => Array.from({ length: sides }, (_, inde
 
 export function createVisualElement(kind, style, canvas) {
   const base = { fill: style.fill, stroke: style.border, strokeWidth: style.borderWidth, opacity: style.opacity / 100 }
-  const width = Math.max(48, Math.min(160, canvas.width * .4))
-  const height = Math.max(40, Math.min(100, canvas.height * .35))
+  const background = canvas.getObjects().find(object => object.layerRole === 'background')
+  const sceneWidth = background?.width || canvas.width, sceneHeight = background?.height || canvas.height
+  const width = Math.max(48, Math.min(160, sceneWidth * .4))
+  const height = Math.max(40, Math.min(100, sceneHeight * .35))
   let object
   switch (kind) {
     case 'Rectangle': object = new Rect({ width, height, ...base }); break
@@ -39,7 +41,7 @@ export function createVisualElement(kind, style, canvas) {
     }
     default: throw new Error('Unsupported visual element.')
   }
-  object.set({ left: Math.max(0, (canvas.width - object.width) / 2), top: Math.max(0, (canvas.height - object.height) / 2), visualKind: kind, shadow: style.shadow ? new Shadow({ color: 'rgba(15,23,42,.35)', blur: 12, offsetX: 4, offsetY: 6 }) : null })
+  object.set({ left: Math.max(0, (sceneWidth - object.width) / 2), top: Math.max(0, (sceneHeight - object.height) / 2), visualKind: kind, shadow: style.shadow ? new Shadow({ color: 'rgba(15,23,42,.35)', blur: 12, offsetX: 4, offsetY: 6 }) : null })
   object.setCoords()
   return object
 }

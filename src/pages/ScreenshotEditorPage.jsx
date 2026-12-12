@@ -23,6 +23,7 @@ import ScreenshotEffectsPanel from '../components/ScreenshotEffectsPanel'
 import ScreenshotBeautifierPanel from '../components/ScreenshotBeautifierPanel'
 import ScreenshotHistoryPanel from '../components/ScreenshotHistoryPanel'
 import ScreenshotExportPanel from '../components/ScreenshotExportPanel'
+import ScreenshotShortcutsDialog from '../components/ScreenshotShortcutsDialog'
 import { captureCanvas, restoreCanvas, makeProject, projectToBlob, projectFromFile, listProjects, saveProject, deleteProject, clearProjects } from '../utils/screenshotProject'
 import { renderScreenshotExport, encodeScreenshotExport } from '../utils/screenshotExport'
 import { safeFilename } from '../utils/safeFile'
@@ -72,6 +73,8 @@ export default function ScreenshotEditorPage() {
   const [tab, setTab] = useState('Capture')
   const [leftOpen, setLeftOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(true)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [selecting, setSelecting] = useState(false)
   const [region, setRegion] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -146,6 +149,8 @@ export default function ScreenshotEditorPage() {
   const source = useRef(null)
   const request = useRef(0)
   const canvasRef = useRef(null)
+  const workspaceRef = useRef(null)
+  const workspaceFocused = useRef(false)
   const historyTimer = useRef(null)
   const settingsRef = useRef(null)
   settingsRef.current = { effects, effectRegion, redactionZones, privacySafe, beautify, adjust, maskOptions }
@@ -523,7 +528,7 @@ export default function ScreenshotEditorPage() {
     } else {
       objects.forEach(object => {
         const box = bounds(object)
-        const target = action === 'left' ? { left: object.left - box.left } : action === 'center' ? { left: object.left + canvas.width / 2 - (box.left + box.width / 2) } : action === 'right' ? { left: object.left + canvas.width - (box.left + box.width) } : action === 'top' ? { top: object.top - box.top } : action === 'middle' ? { top: object.top + canvas.height / 2 - (box.top + box.height / 2) } : { top: object.top + canvas.height - (box.top + box.height) }
+        const target = action === 'left' ? { left: object.left - box.left } : action === 'center' ? { left: object.left + image.naturalWidth / 2 - (box.left + box.width / 2) } : action === 'right' ? { left: object.left + image.naturalWidth - (box.left + box.width) } : action === 'top' ? { top: object.top - box.top } : action === 'middle' ? { top: object.top + image.naturalHeight / 2 - (box.top + box.height / 2) } : { top: object.top + image.naturalHeight - (box.top + box.height) }
         object.set(target); object.setCoords()
       })
     }
@@ -632,12 +637,15 @@ export default function ScreenshotEditorPage() {
   }
   useEffect(() => {
     const shortcut = event => {
-      if (!(event.ctrlKey || event.metaKey) || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target?.isContentEditable) return
-      if (event.key.toLowerCase() !== 'z') return
-      event.preventDefault(); void jumpHistory(historyRef.current.index + (event.shiftKey ? 1 : -1))
+      if (!workspaceFocused.current || !(event.ctrlKey || event.metaKey) || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || event.target?.isContentEditable) return
+      const key = event.key.toLowerCase()
+      if (key !== 'z' && key !== 'y') return
+      event.preventDefault(); void jumpHistory(historyRef.current.index + (key === 'y' || event.shiftKey ? 1 : -1))
     }
+    const outside = event => { if (!workspaceRef.current?.contains(event.target)) workspaceFocused.current = false }
     window.addEventListener('keydown', shortcut)
-    return () => window.removeEventListener('keydown', shortcut)
+    window.addEventListener('pointerdown', outside)
+    return () => { window.removeEventListener('keydown', shortcut); window.removeEventListener('pointerdown', outside) }
   })
   async function downloadEdited(transparent = false, beautified = false) {
     const canvas = canvasRef.current
@@ -672,20 +680,23 @@ export default function ScreenshotEditorPage() {
     } catch (cause) { setError(cause.message) }
     finally { if (base) { base.visible = wasVisible; canvas.requestRenderAll() } setBusy(false) }
   }
-  return <div onPaste={paste} className="space-y-4" aria-label="Screenshot editor workspace">
+  return <div ref={workspaceRef} onPointerDownCapture={() => { workspaceFocused.current = true }} onFocusCapture={() => { workspaceFocused.current = true }} onPaste={paste} className="min-w-0 space-y-4 overflow-x-clip pb-20 lg:pb-0" aria-label="Screenshot editor workspace">
     <nav aria-label="Screenshot editor actions" className="studio-card flex flex-wrap items-center gap-2 p-3">
-      <button type="button" className="studio-button inline-flex items-center gap-2" onClick={capture} disabled={busy}><Camera size={17} aria-hidden="true" />New screenshot</button>
-      <label className="studio-input inline-flex cursor-pointer items-center gap-2 text-sm"><ImagePlus size={17} aria-hidden="true" />{file ? 'Replace image' : 'Import image'}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" className="sr-only" onChange={event => { void importFile(event.target.files?.[0]); event.target.value = '' }} /></label>
-      <button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => setLeftOpen(!leftOpen)} aria-expanded={leftOpen}><PanelLeftClose size={17} aria-hidden="true" />Tools</button>
-      <button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => setRightOpen(!rightOpen)} aria-expanded={rightOpen}><PanelRightClose size={17} aria-hidden="true" />Properties</button>
+      <button type="button" className="studio-button inline-flex min-h-11 items-center gap-2" onClick={capture} disabled={busy}><Camera size={17} aria-hidden="true" />New screenshot</button>
+      <label className="studio-input inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm"><ImagePlus size={17} aria-hidden="true" />{file ? 'Replace image' : 'Import image'}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" className="sr-only" onChange={event => { void importFile(event.target.files?.[0]); event.target.value = '' }} /></label>
+      <button type="button" className="studio-input inline-flex min-h-11 items-center gap-2 text-sm" onClick={() => setLeftOpen(!leftOpen)} aria-expanded={leftOpen}><PanelLeftClose size={17} aria-hidden="true" />Tools</button>
+      <button type="button" className="studio-input inline-flex min-h-11 items-center gap-2 text-sm" onClick={() => setRightOpen(!rightOpen)} aria-expanded={rightOpen}><PanelRightClose size={17} aria-hidden="true" />Properties</button>
+      <button type="button" className="studio-input min-h-11 text-sm" onClick={() => setShortcutsOpen(true)} title="Search keyboard shortcuts">Shortcuts</button>
       {layers.some(layer => layer.object.visualKind === 'OCR replacement text') && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-100">Modified screenshot</span>}
       {file && dirty && <span role="status" className="text-xs text-amber-700 dark:text-amber-300">Unsaved edits · save a project to keep them</span>}
-      {file && <button type="button" className="studio-input ml-auto inline-flex items-center gap-2 text-sm" onClick={() => downloadEdited()} disabled={busy}><Download size={17} aria-hidden="true" />{privacySafe ? 'Download privacy-clean PNG' : 'Download edited PNG'}</button>}
+      {file && <button type="button" className="studio-input ml-auto inline-flex min-h-11 items-center gap-2 text-sm" onClick={() => downloadEdited()} disabled={busy}><Download size={17} aria-hidden="true" />{privacySafe ? 'Download privacy-clean PNG' : 'Download edited PNG'}</button>}
     </nav>
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,15rem)]">
-      {leftOpen && <div className="min-w-0 space-y-3"><nav aria-label="Editor tools" className="studio-card flex gap-2 overflow-x-auto p-3 lg:flex-col">{tabs.map(item => <button key={item.name} type="button" aria-current={tab === item.name ? 'page' : undefined} onClick={() => { setTab(item.name); setRedactionDrawing(false); setMaskPainting(false); setSampleTarget('') }} className={`shrink-0 rounded-xl px-4 py-3 text-left text-sm font-medium transition-colors ${tab === item.name ? 'bg-indigo-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}>{item.name}</button>)}</nav>{file && tab === 'OCR' && <ScreenshotOcrPanel language={ocrLanguage} onLanguage={value => { setOcrLanguage(value); setOcrLines([]); setSelectedOcrId(null); setOcrEdit(null); setOcrProgress('') }} onRecognize={recognizeScreenshot} busy={ocrBusy} progress={ocrProgress} lines={ocrLines} selectedId={selectedOcrId} onSelect={selectOcrLine} onCorrect={correctOcrLine} onCopySelected={() => copyOcrText(true)} onCopyAll={() => copyOcrText(false)} />}</div>}
-      <div className="studio-card min-w-0 space-y-4 p-4">
+      {leftOpen && <div className="order-2 min-w-0 space-y-3 lg:order-none"><nav aria-label="Editor tools" className="studio-card sticky bottom-0 z-30 flex gap-2 overflow-x-auto p-2 shadow-lg lg:static lg:flex-col lg:p-3 lg:shadow-none">{tabs.map(item => <button key={item.name} type="button" aria-current={tab === item.name ? 'page' : undefined} onClick={() => { setTab(item.name); setMobilePanelOpen(true); setRedactionDrawing(false); setMaskPainting(false); setSampleTarget('') }} className={`min-h-11 shrink-0 rounded-xl px-4 py-3 text-left text-sm font-medium transition-colors ${tab === item.name ? 'bg-indigo-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}>{item.name}</button>)}</nav>{file && tab === 'OCR' && <ScreenshotOcrPanel language={ocrLanguage} onLanguage={value => { setOcrLanguage(value); setOcrLines([]); setSelectedOcrId(null); setOcrEdit(null); setOcrProgress('') }} onRecognize={recognizeScreenshot} busy={ocrBusy} progress={ocrProgress} lines={ocrLines} selectedId={selectedOcrId} onSelect={selectOcrLine} onCorrect={correctOcrLine} onCopySelected={() => copyOcrText(true)} onCopyAll={() => copyOcrText(false)} />}</div>}
+      <div className="studio-card order-1 flex min-w-0 flex-col gap-4 p-2 sm:p-4 lg:order-none">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-display text-lg font-semibold">{active.name}</h2><p className="text-sm text-slate-500 dark:text-slate-300">{active.description}</p></div>{file && <span className="text-xs text-slate-500">{image.naturalWidth} × {image.naturalHeight}px</span>}</div>
+        <button type="button" className="studio-input min-h-11 w-full text-sm lg:hidden" aria-expanded={mobilePanelOpen} onClick={() => setMobilePanelOpen(value => !value)}>{mobilePanelOpen ? 'Hide editing settings' : 'Show editing settings'}</button>
+        <div className={`${mobilePanelOpen ? 'block' : 'hidden'} order-3 max-h-[45vh] min-w-0 space-y-4 overflow-y-auto lg:order-none lg:max-h-none lg:overflow-visible lg:block`}>
         {active.path && <Link to={active.path} className="studio-button inline-flex">Open {active.name} tool</Link>}
         {file && tab === 'Adjust' && <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
           <label className="text-sm">Crop ratio<select className="studio-input ml-2" value={adjust.ratio} onChange={e => setAdjust({ ...adjust, ratio: e.target.value })}><option value="">None</option>{Object.keys(cropRatios).map(value => <option key={value}>{value}</option>)}</select></label>
@@ -729,15 +740,18 @@ export default function ScreenshotEditorPage() {
         {file && tab === 'Export' && <ScreenshotExportPanel settings={exportSettings} onChange={changeExportSettings} onPrepare={prepareExport} onDownload={downloadPrepared} onCopy={copyPrepared} onShare={sharePrepared} preview={exportPreview} estimate={exportEstimate} actual={exportActual} progress={exportProgress} busy={busy} canRegion={!!region?.width} />}
         {file && tab === 'OCR' && ocrEdit && <ScreenshotOcrEditPanel edit={ocrEdit} onChange={(key, value) => setOcrEdit(current => ({ ...current, [key]: value }))} onCover={coverOcrRegion} onAddText={addOcrReplacement} sampling={sampleTarget} onSample={setSampleTarget} originalUrl={url} editedUrl={editedPreview} dimensions={{ width: image.naturalWidth, height: image.naturalHeight }} onRefresh={() => setPreviewVersion(value => value + 1)} />}
         {file && tab === 'AI' && <ScreenshotAiPanel mask={mask} busy={aiBusy} progress={aiProgress} onProcess={processAi} onCancel={cancelAi} onManual={() => { setMaskHistory(current => mask ? [...current, mask].slice(-10) : current); setMask(createManualMask(image.naturalWidth, image.naturalHeight)); setMaskPainting(false) }} onUndo={undoMask} canUndo={maskHistory.length > 0} onReset={resetAi} painting={maskPainting} onPainting={value => { setMaskPainting(value); setSelecting(false) }} brush={maskBrush} onBrush={setMaskBrush} brushSize={maskBrushSize} onBrushSize={setMaskBrushSize} softness={maskOptions.softness} threshold={maskOptions.threshold} onSoftness={value => setMaskOptions(current => ({ ...current, softness: value }))} onThreshold={value => setMaskOptions(current => ({ ...current, threshold: value }))} onTransparent={() => downloadEdited(true)} onCleanup={() => { setTab('Removal'); setRedaction(current => ({ ...current, mode: 'Solid' })); setRedactionDrawing(true); setMaskPainting(false) }} preview={aiPreview} originalUrl={url} dimensions={{ width: image.naturalWidth, height: image.naturalHeight }} />}
-        <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] p-4 dark:bg-[repeating-conic-gradient(#334155_0%_25%,#0f172a_0%_50%)]"
+        </div>
+        <div className="order-2 flex min-h-72 min-w-0 items-center justify-center overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] p-2 sm:p-4 lg:order-none dark:bg-[repeating-conic-gradient(#334155_0%_25%,#0f172a_0%_50%)]"
           onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void importFile(event.dataTransfer.files?.[0]) }}>
           {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} onLayersChange={onLayersChange} onCanvasChange={onCanvasChange} cropMode={selecting || effectSelecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} redactionEnabled={tab === 'Removal' && redactionDrawing} redactionShape={redaction.shape} redactionZones={redactionZones} onRedactionRegion={addRedactionRegion} ocrLines={tab === 'OCR' ? ocrLines : []} selectedOcrId={selectedOcrId} onSelectOcr={selectOcrLine} sampleColorEnabled={tab === 'OCR' && !!sampleTarget} onSampleColor={sampleOcrColor} maskPainting={tab === 'AI' && maskPainting} maskBrushSize={maskBrushSize} onMaskStroke={paintMask} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}
         </div>
-        {file && <div className="flex flex-wrap gap-2"><button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(!selecting); setRedactionDrawing(false); setRegion(null) }}><Crop size={16} aria-hidden="true" />{selecting ? 'Cancel region' : 'Select region'}</button>{region?.width > 0 && region?.height > 0 && <button type="button" className="studio-button" onClick={applyCrop} disabled={busy}>Crop to region</button>}<button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(false); setRegion(null) }}><RotateCcw size={16} aria-hidden="true" />Clear selection</button></div>}
+        {file && <div className="order-4 flex flex-wrap gap-2 lg:order-none"><button type="button" className="studio-input inline-flex min-h-11 items-center gap-2 text-sm" onClick={() => { setSelecting(!selecting); setRedactionDrawing(false); setRegion(null) }}><Crop size={16} aria-hidden="true" />{selecting ? 'Cancel region' : 'Select region'}</button>{region?.width > 0 && region?.height > 0 && <button type="button" className="studio-button" onClick={applyCrop} disabled={busy}>Crop to region</button>}<button type="button" className="studio-input inline-flex min-h-11 items-center gap-2 text-sm" onClick={() => { setSelecting(false); setRegion(null) }}><RotateCcw size={16} aria-hidden="true" />Clear selection</button></div>}
       </div>
-      {rightOpen && <aside aria-label="Image properties" className="studio-card space-y-4 p-4"><h2 className="font-display text-lg font-semibold">Properties</h2>{file ? <dl className="space-y-3 break-all text-sm"><div><dt className="text-slate-500">Name</dt><dd>{file.name}</dd></div><div><dt className="text-slate-500">Dimensions</dt><dd>{image.naturalWidth} × {image.naturalHeight} pixels</dd></div><div><dt className="text-slate-500">Format</dt><dd>{file.type || 'Unknown'}</dd></div><div><dt className="text-slate-500">Size</dt><dd>{formatBytes(file.size)}</dd></div></dl> : <p className="text-sm text-slate-500">Image details appear after import.</p>}{selected && <p className="text-sm">Selected object · drag to move, use handles to resize or rotate, arrow keys to nudge, Delete to remove.</p>}<p className="text-xs text-slate-500">Capture is requested only when you choose New screenshot. The browser lets you choose a screen, window, or tab.</p></aside>}
+      {rightOpen && <aside aria-label="Image properties" className="studio-card order-3 min-w-0 space-y-4 p-4 lg:order-none"><h2 className="font-display text-lg font-semibold">Properties</h2>{file ? <dl className="space-y-3 break-all text-sm"><div><dt className="text-slate-500">Name</dt><dd>{file.name}</dd></div><div><dt className="text-slate-500">Dimensions</dt><dd>{image.naturalWidth} × {image.naturalHeight} pixels</dd></div><div><dt className="text-slate-500">Format</dt><dd>{file.type || 'Unknown'}</dd></div><div><dt className="text-slate-500">Size</dt><dd>{formatBytes(file.size)}</dd></div></dl> : <p className="text-sm text-slate-500">Image details appear after import.</p>}{selected && <p className="text-sm">Selected object · drag to move, use handles to resize or rotate, arrow keys to nudge, Delete to remove.</p>}<p className="text-xs text-slate-500">Capture is requested only when you choose New screenshot. The browser lets you choose a screen, window, or tab.</p></aside>}
     </div>
     {busy && <p role="status" className="text-sm">Preparing screenshot…</p>}
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950 dark:text-rose-200">{error}</p>}
+    {!navigator.mediaDevices?.getDisplayMedia && <p className="text-xs text-slate-500">Screen capture is unavailable in this browser. Import an image or paste one from the clipboard instead.</p>}
+    {shortcutsOpen && <ScreenshotShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
   </div>
 }

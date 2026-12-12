@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Canvas, FabricImage, Rect, PencilBrush, Line, Triangle, Circle, Group, Text } from 'fabric'
+import { Canvas, FabricImage, Rect, PencilBrush, Line, Triangle, Circle, Group, Text, ActiveSelection } from 'fabric'
 
 export default function ScreenshotCanvas({ image, onReady, onSelection, onLayersChange, onCanvasChange, cropMode, onCropRegion, panMode, onPanMode, annotation, redactionEnabled, redactionShape, redactionZones = [], onRedactionRegion, ocrLines = [], selectedOcrId, onSelectOcr, sampleColorEnabled, onSampleColor, maskPainting, maskBrushSize, onMaskStroke }) {
   const element = useRef(null)
@@ -16,6 +16,11 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
   const maskPath = useRef([])
   const [maskPoints, setMaskPoints] = useState([])
   const stepNumber = useRef(1)
+  const [menu, setMenu] = useState(null)
+  const editorFocused = useRef(false)
+  const touchPoints = useRef(new Map())
+  const pinch = useRef(null)
+  const zoomTouched = useRef(false)
 
   useEffect(() => {
     if (!image || !element.current) return
@@ -24,7 +29,10 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
       height: image.naturalHeight,
       selection: true,
       preserveObjectStacking: true,
+      enableRetinaScaling: window.innerWidth > 768,
     })
+    canvas.upperCanvasEl.tabIndex = 0
+    canvas.upperCanvasEl.setAttribute('aria-label', 'Editable screenshot surface')
     instance.current = canvas
     const background = new FabricImage(image, { left: 0, top: 0, selectable: false, evented: false, layerRole: 'background', layerName: 'Original screenshot' })
     canvas.add(background)
@@ -43,19 +51,39 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
       if (Math.abs(object.left + object.getScaledWidth() / 2 - image.naturalWidth / 2) < snap) object.set('left', image.naturalWidth / 2 - object.getScaledWidth() / 2)
       if (Math.abs(object.top + object.getScaledHeight() / 2 - image.naturalHeight / 2) < snap) object.set('top', image.naturalHeight / 2 - object.getScaledHeight() / 2)
     })
+    const initial = Math.min(1, Math.max(.05, ((container.current?.clientWidth || image.naturalWidth) - 32) / image.naturalWidth))
+    if (initial < 1) { canvas.setZoom(initial); canvas.setDimensions({ width: image.naturalWidth * initial, height: image.naturalHeight * initial }); setZoom(Math.round(initial * 100)) }
+    const resize = () => {
+      if (zoomTouched.current || !container.current || instance.current !== canvas) return
+      const next = Math.min(1, Math.max(.05, (container.current.clientWidth - 32) / image.naturalWidth))
+      canvas.setZoom(next); canvas.setDimensions({ width: image.naturalWidth * next, height: image.naturalHeight * next }); setZoom(Math.round(next * 100))
+    }
+    const observer = new ResizeObserver(resize); observer.observe(container.current)
     onReady(canvas)
     const keydown = event => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      if (!editorFocused.current || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || event.target?.isContentEditable) return
+      if (event.key === 'Escape') { canvas.discardActiveObject(); canvas.requestRenderAll(); setMenu(null); event.preventDefault(); return }
+      if (event.code === 'Space' && !event.repeat) { event.preventDefault(); onPanMode(true); return }
       const selected = canvas.getActiveObject()
-      if (!selected) return
-      if (event.key === 'Delete' || event.key === 'Backspace') { if (selected.layerRole) return; canvas.remove(...canvas.getActiveObjects().filter(object => !object.layerRole)); canvas.discardActiveObject(); canvas.requestRenderAll(); onSelection(null); return }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') { event.preventDefault(); const objects = canvas.getObjects().filter(object => !object.layerRole && object.visible && object.selectable); if (objects.length) { canvas.setActiveObject(new ActiveSelection(objects, { canvas })); canvas.requestRenderAll() } return }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && selected) { event.preventDefault(); void duplicateSelected(); return }
+      if (!selected || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key === 'Delete' || event.key === 'Backspace') { if (selected.layerRole) return; event.preventDefault(); eraseSelected(); return }
       const movement = event.shiftKey ? 10 : 1
       const delta = { ArrowLeft: [-movement, 0], ArrowRight: [movement, 0], ArrowUp: [0, -movement], ArrowDown: [0, movement] }[event.key]
       if (delta) { event.preventDefault(); selected.set({ left: selected.left + delta[0], top: selected.top + delta[1] }); selected.setCoords(); canvas.requestRenderAll(); onCanvasChange() }
     }
+    const keyup = event => { if (event.code === 'Space' && editorFocused.current) onPanMode(false) }
+    const blur = () => onPanMode(false)
+    const outside = event => { if (!container.current?.contains(event.target)) { editorFocused.current = false; setMenu(null) } }
+    const focus = () => { editorFocused.current = true }
+    canvas.upperCanvasEl.addEventListener('focus', focus)
+    const nativeMenu = event => { event.preventDefault(); event.stopPropagation(); editorFocused.current = true; const bounds = container.current?.getBoundingClientRect(); if (bounds) setMenu({ x: Math.max(4, Math.min(bounds.width - 180, event.clientX - bounds.left)), y: Math.max(4, Math.min(bounds.height - 180, event.clientY - bounds.top)) }) }
+    canvas.upperCanvasEl.addEventListener('contextmenu', nativeMenu)
     window.addEventListener('keydown', keydown)
-    return () => { window.removeEventListener('keydown', keydown); onReady(null); instance.current = null; canvas.dispose() }
-  }, [image, onReady, onSelection, onLayersChange, onCanvasChange])
+    window.addEventListener('keyup', keyup); window.addEventListener('blur', blur); window.addEventListener('pointerdown', outside)
+    return () => { observer.disconnect(); canvas.upperCanvasEl.removeEventListener('focus', focus); canvas.upperCanvasEl.removeEventListener('contextmenu', nativeMenu); window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); window.removeEventListener('blur', blur); window.removeEventListener('pointerdown', outside); onReady(null); instance.current = null; canvas.dispose() }
+  }, [image, onReady, onSelection, onLayersChange, onCanvasChange, onPanMode])
 
   function cropPoint(event) {
     const bounds = event.currentTarget.getBoundingClientRect()
@@ -123,13 +151,15 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
   useEffect(() => {
     const canvas = instance.current
     if (!canvas || !panMode) return
-    const down = event => { dragging.current = { x: event.e.clientX, y: event.e.clientY }; canvas.selection = false }
+    const clientPoint = event => { const pointer = event.e.touches?.[0] || event.e.changedTouches?.[0] || event.e; return { x: pointer.clientX, y: pointer.clientY } }
+    const down = event => { dragging.current = clientPoint(event); canvas.selection = false }
     const move = event => {
       if (!dragging.current) return
-      const dx = event.e.clientX - dragging.current.x
-      const dy = event.e.clientY - dragging.current.y
+      const point = clientPoint(event)
+      const dx = point.x - dragging.current.x
+      const dy = point.y - dragging.current.y
       canvas.relativePan({ x: dx, y: dy })
-      dragging.current = { x: event.e.clientX, y: event.e.clientY }
+      dragging.current = point
     }
     const up = () => { dragging.current = null; canvas.selection = true }
     canvas.on('mouse:down', down); canvas.on('mouse:move', move); canvas.on('mouse:up', up)
@@ -178,7 +208,7 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
   function addStepMarker() {
     const canvas = instance.current
     if (!canvas) return
-    const centerX = canvas.width * .5, centerY = canvas.height * .5
+    const centerX = image.naturalWidth * .5, centerY = image.naturalHeight * .5
     const circle = new Circle({ radius: 18, fill: annotation.color, originX: 'center', originY: 'center', left: centerX, top: centerY })
     const label = new Text(String(stepNumber.current++), { fontSize: 20, fill: '#ffffff', fontWeight: 'bold', originX: 'center', originY: 'center', left: centerX, top: centerY })
     const object = new Group([circle, label])
@@ -190,13 +220,23 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
     if (!objects?.length) return
     canvas.remove(...objects); canvas.discardActiveObject(); canvas.requestRenderAll(); onSelection(null)
   }
+  async function duplicateSelected() {
+    const canvas = instance.current
+    const objects = canvas?.getActiveObjects().filter(object => !object.layerRole)
+    if (!objects?.length) return
+    const copies = await Promise.all(objects.map(object => object.clone(['visualKind', 'layerName'])))
+    if (instance.current !== canvas) return
+    copies.forEach((copy, index) => { copy.set({ left: objects[index].left + 20, top: objects[index].top + 20, layerName: `${objects[index].layerName || 'Object'} copy` }); canvas.add(copy) })
+    canvas.setActiveObject(copies.length === 1 ? copies[0] : new ActiveSelection(copies, { canvas }))
+    canvas.requestRenderAll(); onSelection(canvas.getActiveObject()); onCanvasChange(); setMenu(null)
+  }
 
   function addRectangle() {
     const canvas = instance.current
     if (!canvas) return
     const rect = new Rect({
-      left: Math.round(canvas.width * .3), top: Math.round(canvas.height * .3),
-      width: Math.max(40, canvas.width * .25), height: Math.max(40, canvas.height * .2),
+      left: Math.round(image.naturalWidth * .3), top: Math.round(image.naturalHeight * .3),
+      width: Math.max(40, image.naturalWidth * .25), height: Math.max(40, image.naturalHeight * .2),
       fill: 'rgba(79,70,229,.18)', stroke: '#4f46e5', strokeWidth: 3,
       cornerColor: '#4f46e5', cornerStyle: 'circle', transparentCorners: false,
     })
@@ -205,7 +245,8 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
   function changeZoom(value) {
     const canvas = instance.current
     if (!canvas) return
-    const next = Math.min(400, Math.max(25, value))
+    const next = Math.min(400, Math.max(5, value))
+    zoomTouched.current = true
     canvas.setZoom(next / 100); canvas.setDimensions({ width: image.naturalWidth * next / 100, height: image.naturalHeight * next / 100 })
     setZoom(next)
   }
@@ -217,20 +258,39 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
     if (document.fullscreenElement) await document.exitFullscreen()
     else await container.current?.requestFullscreen?.()
   }
-  return <div className="space-y-3">
+  function pointerDown(event) {
+    editorFocused.current = true
+    if (event.pointerType !== 'touch') return
+    touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (touchPoints.current.size === 2) { const [a, b] = [...touchPoints.current.values()]; pinch.current = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom } }
+  }
+  function pointerMove(event) {
+    if (!touchPoints.current.has(event.pointerId)) return
+    touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (pinch.current && touchPoints.current.size === 2) { const [a, b] = [...touchPoints.current.values()]; changeZoom(pinch.current.zoom * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.current.distance)) }
+  }
+  function pointerUp(event) { touchPoints.current.delete(event.pointerId); if (touchPoints.current.size < 2) pinch.current = null }
+  function contextMenu(event) {
+    event.preventDefault(); editorFocused.current = true
+    const bounds = container.current?.getBoundingClientRect()
+    if (bounds) setMenu({ x: Math.max(4, Math.min(bounds.width - 180, event.clientX - bounds.left)), y: Math.max(4, Math.min(bounds.height - 180, event.clientY - bounds.top)) })
+  }
+  return <div className="min-w-0 space-y-3">
     <div className="flex flex-wrap gap-2">
-      <button type="button" className="studio-input" onClick={addRectangle}>Add rectangle</button>
-      <button type="button" className="studio-input" onClick={addStepMarker}>Add step marker</button>
-      <button type="button" className="studio-input" onClick={eraseSelected}>Erase selected</button>
-      <button type="button" className="studio-input" onClick={() => changeZoom(zoom - 25)} aria-label="Zoom out">−</button>
+      <button type="button" className="studio-input min-h-11" title="Add an editable rectangle" onClick={addRectangle}>Add rectangle</button>
+      <button type="button" className="studio-input min-h-11" title="Add a numbered marker" onClick={addStepMarker}>Add step marker</button>
+      <button type="button" className="studio-input min-h-11" title="Remove selected objects (Delete)" onClick={eraseSelected}>Erase selected</button>
+      <button type="button" className="studio-input min-h-11" title="Duplicate selected objects (Ctrl+D)" onClick={duplicateSelected}>Duplicate</button>
+      <button type="button" className="studio-input min-h-11" title="Open object actions" onClick={() => setMenu(menu ? null : { x: 8, y: 8 })}>Actions</button>
+      <button type="button" className="studio-input min-h-11" title="Zoom out" onClick={() => changeZoom(zoom - 25)} aria-label="Zoom out">−</button>
       <span className="self-center text-sm">{zoom}%</span>
-      <button type="button" className="studio-input" onClick={() => changeZoom(zoom + 25)} aria-label="Zoom in">+</button>
-      <button type="button" className="studio-input" onClick={fit}>Fit</button>
-      <button type="button" className="studio-input" onClick={() => onPanMode(!panMode)} aria-pressed={panMode}>Pan</button>
-      <button type="button" className="studio-input" onClick={fullscreen}>Fullscreen</button>
+      <button type="button" className="studio-input min-h-11" title="Zoom in" onClick={() => changeZoom(zoom + 25)} aria-label="Zoom in">+</button>
+      <button type="button" className="studio-input min-h-11" title="Fit canvas to view" onClick={fit}>Fit</button>
+      <button type="button" className="studio-input min-h-11" title="Drag to pan (hold Space)" onClick={() => onPanMode(!panMode)} aria-pressed={panMode}>Pan</button>
+      <button type="button" className="studio-input min-h-11" title="Fullscreen canvas preview" onClick={fullscreen}>Fullscreen</button>
     </div>
-    <div ref={container} className="max-h-[70vh] min-h-72 overflow-auto rounded-2xl bg-[radial-gradient(#94a3b8_1px,transparent_1px)] bg-[length:18px_18px] p-4 dark:bg-[radial-gradient(#475569_1px,transparent_1px)]">
-      <div className="relative w-fit bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] shadow-xl">
+    <div ref={container} aria-label="Canvas viewport" className="relative max-h-[70vh] min-h-72 max-w-full overflow-auto rounded-2xl bg-[radial-gradient(#94a3b8_1px,transparent_1px)] bg-[length:18px_18px] p-2 sm:p-4 dark:bg-[radial-gradient(#475569_1px,transparent_1px)]" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onContextMenu={contextMenu}>
+      <div className="relative w-fit bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] shadow-xl" style={{ touchAction: 'none' }}>
         <canvas ref={element} aria-label="Interactive screenshot canvas" />
         {cropMode && <div className="absolute inset-0 z-10 cursor-crosshair touch-none" aria-label="Drag to select crop region" onPointerDown={cropDown} onPointerMove={cropMove} onPointerUp={cropUp} onPointerCancel={cropUp}>
           {region && <div className="pointer-events-none absolute border-2 border-indigo-500 bg-indigo-500/20" style={{ left: `${region.x / image.naturalWidth * 100}%`, top: `${region.y / image.naturalHeight * 100}%`, width: `${region.width / image.naturalWidth * 100}%`, height: `${region.height / image.naturalHeight * 100}%` }} />}
@@ -245,6 +305,11 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
           {maskPoints.length > 0 && <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${image.naturalWidth} ${image.naturalHeight}`} aria-hidden="true"><polyline points={maskPoints.map(point => `${point.x},${point.y}`).join(' ')} fill="none" stroke="#f43f5e" strokeWidth={maskBrushSize} strokeLinecap="round" strokeLinejoin="round" opacity=".6" /></svg>}
         </div>}
       </div>
+      {menu && <div role="menu" aria-label="Canvas actions" className="absolute z-40 min-w-44 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900" style={{ left: menu.x, top: menu.y }}>
+        <button role="menuitem" type="button" className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800" onClick={duplicateSelected}>Duplicate selected</button>
+        <button role="menuitem" type="button" className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800" onClick={() => { eraseSelected(); setMenu(null) }}>Delete selected</button>
+        <button role="menuitem" type="button" className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800" onClick={() => { instance.current?.discardActiveObject(); instance.current?.requestRenderAll(); setMenu(null) }}>Deselect</button>
+      </div>}
     </div>
   </div>
 }
