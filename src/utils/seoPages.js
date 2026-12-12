@@ -76,11 +76,11 @@ export const seoPages = {
     faq: [['Is the original modified?', 'No. Adjustments apply to the preview and exported copy.'], ['Can I undo edits?', 'Yes. Use undo and redo or reset all adjustments.']],
   },
   '/screenshot-editor': {
-    title: 'Screenshot Capture and Editor | PixelFit Studio',
-    description: 'Capture a screen, window, or browser tab with permission, import or paste an image, and crop a selected region locally.',
-    intro: 'Choose what to share in the browser capture prompt, or import an image. Inspect it, select a region, and download the cropped result.',
-    steps: ['Choose New screenshot, or import, drop, or paste an image.', 'Drag over the image after selecting a region, then crop if needed.', 'Review the dimensions and download the image, or open another PixelFit tool.'],
-    faq: [['Can the site capture without permission?', 'No. Your browser shows its screen sharing prompt only after you choose New screenshot.'], ['Where is my screenshot processed?', 'The captured frame is processed in your browser.']],
+    title: 'Screenshot Editor, OCR and Privacy Tools | PixelFit Studio',
+    description: 'Capture or import a screenshot, annotate and redact it, review local smart suggestions, and export PNG, JPG, WebP, or PDF on your device.',
+    intro: 'Capture a screen, window, or tab after your browser asks permission, or import an image. Edit with separate layers, preview local suggestions, and export a flattened copy.',
+    steps: ['Choose New screenshot, or import, drop, or paste an image. On mobile browsers without screen capture, use import or paste.', 'Use Adjust, Draw, Shapes, Text, Removal, Effects, and Layers to edit. OCR and the optional Assistant can suggest text, solid redactions, crops, and presentation layouts; preview each result before applying it.', 'Use History for undo, redo, and optional project saving. In Export, choose format, resolution, and privacy settings, prepare the final preview, then download or share.'],
+    faq: [['Can the site capture without permission?', 'No. Your browser shows its screen sharing prompt only after you choose New screenshot.'], ['Are screenshots or project files uploaded?', 'No. Editing and rule-based suggestions run locally. Original screenshots enter IndexedDB only when you explicitly save a project or enable autosave for one.'], ['Can the assistant reliably find private text?', 'No. OCR and pattern checks can miss or misread text. Inspect the whole image and use solid redaction for sensitive regions before privacy-safe export.'], ['Does translation always work?', 'No. The optional translation action is enabled only when the browser offers an on-device Translator API; the chosen language pair may still be unsupported and a model download may be required.'], ['How do I delete saved screenshot projects?', 'Open the Screenshot Editor History tab to delete individual projects or all saved projects.'], ['How do I keep an editable copy?', 'Download a .pixelproj file or explicitly save a project on this device. PNG, JPG, WebP, and PDF exports are flattened.']],
   },
   '/collage': {
     title: 'Image Collage and Merge Tool | PixelFit Studio',

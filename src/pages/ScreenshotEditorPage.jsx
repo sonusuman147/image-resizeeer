@@ -24,6 +24,9 @@ import ScreenshotBeautifierPanel from '../components/ScreenshotBeautifierPanel'
 import ScreenshotHistoryPanel from '../components/ScreenshotHistoryPanel'
 import ScreenshotExportPanel from '../components/ScreenshotExportPanel'
 import ScreenshotShortcutsDialog from '../components/ScreenshotShortcutsDialog'
+import ScreenshotAssistantPanel from '../components/ScreenshotAssistantPanel'
+import { analyzeScreenshotImage, renderAssistantPreview } from '../utils/screenshotAssistant'
+import { beautifyPresets } from '../utils/screenshotBeautify'
 import { captureCanvas, restoreCanvas, makeProject, projectToBlob, projectFromFile, listProjects, saveProject, deleteProject, clearProjects } from '../utils/screenshotProject'
 import { renderScreenshotExport, encodeScreenshotExport } from '../utils/screenshotExport'
 import { safeFilename } from '../utils/safeFile'
@@ -61,6 +64,7 @@ const tabs = [
   { name: 'Beautify', description: 'Present your screenshot on a polished background or device frame.' },
   { name: 'History', description: 'Review edits and manage projects stored only with your permission.' },
   { name: 'Export', description: 'Prepare and download your finished screenshot.' },
+  { name: 'Assistant', description: 'Review local suggestions before adding them to your screenshot.' },
   { name: 'AI', description: 'Remove a person background locally or refine a manual mask.' },
   { name: 'Layers', description: 'Organize, group, and protect screenshot editing objects.' },
   { name: 'OCR', description: 'Recognize screenshot text on your device.' },
@@ -113,6 +117,13 @@ export default function ScreenshotEditorPage() {
   const [aiBusy, setAiBusy] = useState(false)
   const [aiProgress, setAiProgress] = useState(null)
   const [aiPreview, setAiPreview] = useState('')
+  const [assistantSuggestions, setAssistantSuggestions] = useState([])
+  const [assistantSelected, setAssistantSelected] = useState(null)
+  const [assistantPreview, setAssistantPreview] = useState('')
+  const [assistantBusy, setAssistantBusy] = useState(false)
+  const [translation, setTranslation] = useState('')
+  const [translationProgress, setTranslationProgress] = useState('')
+  const assistantUndo = useRef([])
   const [history, setHistory] = useState({ entries: [], index: -1 })
   const [autosave, setAutosave] = useState(false)
   const [projects, setProjects] = useState([])
@@ -308,6 +319,22 @@ export default function ScreenshotEditorPage() {
     }, 220)
     return () => { cancelled = true; window.clearTimeout(timer); if (previewUrl) URL.revokeObjectURL(previewUrl); setEffectPreview(''); setBeautifyPreview('') }
   }, [image, tab, effects, effectRegion, beautify, backgroundImage, previewVersion])
+  useEffect(() => {
+    const suggestion = assistantSuggestions.find(item => item.id === assistantSelected)
+    if (!image || !suggestion || tab !== 'Assistant') { setAssistantPreview(''); return }
+    let cancelled = false, previewUrl = ''
+    const timer = window.setTimeout(async () => {
+      let canvas
+      try {
+        canvas = renderAssistantPreview(image, suggestion, ocrLines)
+        const blob = await encodeCleanPng(canvas)
+        if (cancelled) return
+        previewUrl = URL.createObjectURL(blob); setAssistantPreview(previewUrl)
+      } catch (cause) { if (!cancelled) setError(`Suggestion preview failed. ${cause.message}`) }
+      finally { if (canvas) canvas.width = canvas.height = 0 }
+    }, 100)
+    return () => { cancelled = true; window.clearTimeout(timer); if (previewUrl) URL.revokeObjectURL(previewUrl); setAssistantPreview('') }
+  }, [image, assistantSuggestions, assistantSelected, ocrLines, tab])
 
   async function importFile(nextFile, preserveOriginal = false) {
     if (!nextFile) return
@@ -321,6 +348,7 @@ export default function ScreenshotEditorPage() {
       ocrRequest.current++; ocrWorker.current?.terminate(); ocrWorker.current = null
       aiRequest.current++; aiAbort.current?.abort(); aiAbort.current = null
       setFile(nextFile); setImage(loaded.img); setUrl(loaded.url); setRegion(null); setSelecting(false); setEffectRegion(null); setEffectSelecting(false); setEffects(effectDefaults); setSelected(null); setSelectedIds([])
+      setAssistantSuggestions([]); setAssistantSelected(null); assistantUndo.current = []; setTranslation(''); setTranslationProgress('')
       setRedactionZones([]); setRedactionDrawing(false); setOcrLines([]); setSelectedOcrId(null); setOcrProgress(''); setOcrBusy(false)
       setOcrEdit(null); setSampleTarget(''); setMask(null); setMaskHistory([]); setMaskPainting(false); setAiBusy(false); setAiProgress(null)
       if (!preserveOriginal) { setOriginal(nextFile); setProjectId(null); setAutosave(false); setExportSettings(current => ({ ...current, filename: nextFile.name.replace(/\.[^.]+$/, '') })) }
@@ -352,6 +380,51 @@ export default function ScreenshotEditorPage() {
   function addRedactionRegion(region, options = redaction) {
     setRedactionZones(current => [...current, { ...region, mode: options.mode, color: options.color, strength: options.strength, id: ++redactionCounter.current }])
   }
+  function analyzeAssistant(lines = ocrLines) {
+    if (!image) return
+    setAssistantBusy(true); setError('')
+    try {
+      const next = analyzeScreenshotImage(image, lines).map(item => ({ ...item, status: 'suggested' }))
+      setAssistantSuggestions(next); setAssistantSelected(next[0]?.id || null); assistantUndo.current = []
+    } catch (cause) { setError(`Local analysis failed. ${cause.message}`) }
+    finally { setAssistantBusy(false) }
+  }
+  function applyAssistantSuggestion(item) {
+    if (!item || item.status !== 'suggested') return
+    assistantUndo.current = [...assistantUndo.current, { id: item.id, effects, beautify, region, redactionZones, tab }].slice(-10)
+    if (item.type === 'effects') setEffects(current => ({ ...current, ...item.values }))
+    if (item.type === 'crop' || item.type === 'visual') { setRegion(item.region); setSelecting(false) }
+    if (item.type === 'layout') setBeautify(beautifyPresets[item.preset])
+    if (item.type === 'background') setBeautify(current => ({ ...current, background: 'solid', color: item.color }))
+    if (item.type === 'redaction') { const { x, y, width, height } = item.region; addRedactionRegion({ shape: 'Rectangle', points: [{ x, y }, { x: x + width, y: y + height }] }, { ...redaction, mode: 'Solid' }) }
+    if (item.type === 'text') setTab('OCR')
+    setAssistantSuggestions(current => current.map(value => value.id === item.id ? { ...value, status: 'applied' } : value))
+  }
+  function rejectAssistantSuggestion(item) {
+    if (item?.status === 'suggested') setAssistantSuggestions(current => current.map(value => value.id === item.id ? { ...value, status: 'rejected' } : value))
+  }
+  function undoAssistantSuggestion() {
+    const previous = assistantUndo.current.pop()
+    if (!previous) return
+    setEffects(previous.effects); setBeautify(previous.beautify); setRegion(previous.region); setRedactionZones(previous.redactionZones); setTab(previous.tab)
+    setAssistantSuggestions(current => current.map(value => value.id === previous.id ? { ...value, status: 'suggested' } : value))
+  }
+  async function translateAssistant(target) {
+    if (!ocrLines.length || !window.Translator?.create) return
+    if (ocrLanguage !== 'eng') { setError('Local translation currently expects English OCR text.'); return }
+    setAssistantBusy(true); setTranslation(''); setTranslationProgress('Checking local translation support…'); setError('')
+    let translator
+    try {
+      const options = { sourceLanguage: 'en', targetLanguage: target }
+      const availability = await window.Translator.availability?.(options)
+      if (availability === 'unavailable') throw new Error('This language pair is unavailable in this browser.')
+      setTranslationProgress(availability === 'downloadable' ? 'Downloading the browser language model…' : 'Translating on this device…')
+      translator = await window.Translator.create(options)
+      setTranslation(await translator.translate(ocrLines.map(line => line.text).join('\n')))
+      setTranslationProgress('Translation ready. Review the result for accuracy.')
+    } catch (cause) { setTranslationProgress(''); setError(`Local translation failed. ${cause.message}`) }
+    finally { translator?.destroy?.(); setAssistantBusy(false) }
+  }
   async function recognizeScreenshot() {
     if (!image || ocrBusy) return
     const id = ++ocrRequest.current
@@ -365,6 +438,7 @@ export default function ScreenshotEditorPage() {
       if (id !== ocrRequest.current) return
       const lines = extractOcrLines(result.data)
       setOcrLines(lines); setSelectedOcrId(lines[0]?.id || null)
+      if (tab === 'Assistant') analyzeAssistant(lines)
       setOcrEdit(lines[0] ? suggestScreenshotText(image, lines[0]) : null)
       setOcrProgress(lines.length ? `Recognition complete · ${lines.length} lines · ${Math.round(result.data.confidence || 0)}% overall confidence` : 'No positioned text detected. Try a clearer screenshot.')
     } catch (cause) { if (id === ocrRequest.current) setError(`OCR could not finish. ${cause.message || cause}`) }
@@ -738,6 +812,7 @@ export default function ScreenshotEditorPage() {
         {file && tab === 'Beautify' && <ScreenshotBeautifierPanel settings={beautify} onChange={setBeautify} preview={beautifyPreview} onDownload={() => downloadEdited(false, true)} onBackground={chooseBeautifyBackground} backgroundName={backgroundName} saved={savedPresets} onSave={saveBeautifyPreset} onDelete={deleteBeautifyPreset} busy={busy} />}
         {tab === 'History' && <ScreenshotHistoryPanel entries={history.entries} index={history.index} onJump={jumpHistory} onUndo={() => jumpHistory(historyRef.current.index - 1)} onRedo={() => jumpHistory(historyRef.current.index + 1)} onReset={() => { if (original) void importFile(original, true); setEffects(effectDefaults); setRedactionZones([]); setBeautify(beautifyDefaults); setMask(null); setMaskHistory([]) }} autosave={autosave} onAutosave={setAutosave} onSave={saveCurrentProject} onDownloadProject={downloadProject} onOpenProject={openProject} projects={projects} onLoad={openProject} onDelete={removeProject} onClear={removeAllProjects} busy={busy} />}
         {file && tab === 'Export' && <ScreenshotExportPanel settings={exportSettings} onChange={changeExportSettings} onPrepare={prepareExport} onDownload={downloadPrepared} onCopy={copyPrepared} onShare={sharePrepared} preview={exportPreview} estimate={exportEstimate} actual={exportActual} progress={exportProgress} busy={busy} canRegion={!!region?.width} />}
+        {file && tab === 'Assistant' && <ScreenshotAssistantPanel suggestions={assistantSuggestions} selectedId={assistantSelected} onSelect={setAssistantSelected} onAnalyze={() => analyzeAssistant()} onApply={applyAssistantSuggestion} onReject={rejectAssistantSuggestion} onUndo={undoAssistantSuggestion} canUndo={assistantUndo.current.length > 0} preview={assistantPreview} busy={assistantBusy} ocrLines={ocrLines} onOcr={recognizeScreenshot} ocrBusy={ocrBusy} onTranslate={translateAssistant} translation={translation} translationProgress={translationProgress} />}
         {file && tab === 'OCR' && ocrEdit && <ScreenshotOcrEditPanel edit={ocrEdit} onChange={(key, value) => setOcrEdit(current => ({ ...current, [key]: value }))} onCover={coverOcrRegion} onAddText={addOcrReplacement} sampling={sampleTarget} onSample={setSampleTarget} originalUrl={url} editedUrl={editedPreview} dimensions={{ width: image.naturalWidth, height: image.naturalHeight }} onRefresh={() => setPreviewVersion(value => value + 1)} />}
         {file && tab === 'AI' && <ScreenshotAiPanel mask={mask} busy={aiBusy} progress={aiProgress} onProcess={processAi} onCancel={cancelAi} onManual={() => { setMaskHistory(current => mask ? [...current, mask].slice(-10) : current); setMask(createManualMask(image.naturalWidth, image.naturalHeight)); setMaskPainting(false) }} onUndo={undoMask} canUndo={maskHistory.length > 0} onReset={resetAi} painting={maskPainting} onPainting={value => { setMaskPainting(value); setSelecting(false) }} brush={maskBrush} onBrush={setMaskBrush} brushSize={maskBrushSize} onBrushSize={setMaskBrushSize} softness={maskOptions.softness} threshold={maskOptions.threshold} onSoftness={value => setMaskOptions(current => ({ ...current, softness: value }))} onThreshold={value => setMaskOptions(current => ({ ...current, threshold: value }))} onTransparent={() => downloadEdited(true)} onCleanup={() => { setTab('Removal'); setRedaction(current => ({ ...current, mode: 'Solid' })); setRedactionDrawing(true); setMaskPainting(false) }} preview={aiPreview} originalUrl={url} dimensions={{ width: image.naturalWidth, height: image.naturalHeight }} />}
         </div>
