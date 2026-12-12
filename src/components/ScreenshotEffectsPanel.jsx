@@ -1,0 +1,11 @@
+import { effectControls, effectPresets } from '../utils/screenshotEffects'
+
+export default function ScreenshotEffectsPanel({ settings, onChange, region, selecting, onSelect, onClearRegion, onReset, preview }) {
+  return <section aria-label="Screenshot effects" className="space-y-4 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+    <div className="flex flex-wrap items-center gap-2"><label className="text-sm">Preset <select className="studio-input ml-2" onChange={e => onChange(effectPresets[e.target.value])} defaultValue="Original">{Object.keys(effectPresets).map(name => <option key={name}>{name}</option>)}</select></label><button type="button" className="studio-input text-sm" onClick={onReset}>Reset effects</button></div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{effectControls.map(([key, label, min, max]) => <label key={key} className="text-sm">{label} <output className="float-right tabular-nums">{settings[key]}</output><input aria-label={label} className="mt-1 w-full accent-indigo-600" type="range" min={min} max={max} value={settings[key]} onChange={e => onChange({ ...settings, [key]: Number(e.target.value) })} /></label>)}</div>
+    <label className="block text-sm">Effect intensity <output className="float-right">{settings.intensity}%</output><input className="mt-1 w-full accent-indigo-600" type="range" min="0" max="100" value={settings.intensity} onChange={e => onChange({ ...settings, intensity: Number(e.target.value) })} /></label>
+    <div className="flex flex-wrap items-center gap-2"><button type="button" className="studio-input text-sm" onClick={onSelect}>{selecting ? 'Cancel region selection' : 'Select effect region'}</button>{region && <><span className="text-xs">Region: {Math.round(region.width)} × {Math.round(region.height)} px</span><button type="button" className="studio-input text-sm" onClick={onClearRegion}>Apply to full image</button></>}</div>
+    {preview && <div><p className="mb-2 text-xs text-slate-500">Live effects preview · export renders at original resolution</p><img className="max-h-80 w-full rounded-lg border border-slate-200 object-contain dark:border-slate-700" src={preview} alt="Screenshot with current effects" /></div>}
+  </section>
+}
