@@ -577,6 +577,87 @@ test('screenshot redaction supports freehand blur, pixelation, and mosaic', asyn
   expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
 })
 
+test('screenshot OCR replacement creates editable layers and marks modified export', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/screenshot-editor')
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 800; canvas.height = 180
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#fff'; context.fillRect(0, 0, 800, 180)
+    context.fillStyle = '#000'; context.font = 'bold 72px Arial'
+    context.fillText('HELLO WORLD', 30, 115)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await page.getByLabel('Import image').setInputFiles({ name: 'record.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') })
+  await page.getByRole('button', { name: 'OCR', exact: true }).click()
+  await page.getByRole('button', { name: 'Recognize screenshot text' }).click()
+  const edit = page.getByRole('region', { name: 'OCR-assisted text editing' })
+  await expect(edit).toBeVisible({ timeout: 90_000 })
+  await edit.getByLabel('Replacement text').fill('HELLO PIXELFIT')
+  await edit.getByRole('button', { name: 'Cover original text region' }).click()
+  await edit.getByRole('button', { name: 'Add replacement text layer' }).click()
+  await expect(page.getByText('Modified screenshot', { exact: true })).toBeVisible()
+  await expect(edit.getByRole('region', { name: 'Before and after preview' })).toBeVisible()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download edited PNG' }).click()
+  expect((await download).suggestedFilename()).toBe('record-modified-screenshot.png')
+  await page.getByRole('button', { name: 'Layers', exact: true }).click()
+  const layers = page.getByRole('region', { name: 'Screenshot layers' })
+  await expect(layers.getByRole('textbox', { name: 'Name for Original screenshot' })).toBeVisible()
+  await expect(layers.getByRole('textbox', { name: /Modified text/ })).toBeVisible()
+})
+
+test('screenshot manual mask supports brush, undo, comparison, and transparent PNG', async ({ page }) => {
+  await page.goto('/screenshot-editor')
+  await page.getByLabel('Import image').setInputFiles(await imageFile(page, 'portrait.png'))
+  await page.getByRole('button', { name: 'AI', exact: true }).click()
+  const panel = page.getByRole('region', { name: 'Screenshot AI removal' })
+  await panel.getByRole('button', { name: 'Start manual mask' }).click()
+  await panel.getByRole('button', { name: 'Paint mask on canvas' }).click()
+  const overlay = page.getByLabel('Paint background mask')
+  await overlay.scrollIntoViewIfNeeded()
+  const box = await overlay.boundingBox()
+  await page.mouse.move(box.x + 30, box.y + 30)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 33, box.y + 33)
+  await page.mouse.up()
+  await expect(panel.getByRole('button', { name: 'Undo mask stroke' })).toBeEnabled()
+  await expect(panel.getByRole('region', { name: 'Before and after preview' })).toBeVisible()
+  const previewAlpha = await page.evaluate(async () => {
+    const image = new Image(); image.src = document.querySelector('img[alt="Edited preview"]').src; await image.decode()
+    const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height
+    const context = canvas.getContext('2d'); context.drawImage(image, 0, 0)
+    return context.getImageData(30, 30, 1, 1).data[3]
+  })
+  expect(previewAlpha).toBe(0)
+  const download = page.waitForEvent('download')
+  await panel.getByRole('button', { name: 'Download transparent PNG' }).click()
+  const bytes = await readFile(await (await download).path())
+  const alpha = await page.evaluate(async base64 => {
+    const image = new Image(); image.src = `data:image/png;base64,${base64}`; await image.decode()
+    const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height
+    const context = canvas.getContext('2d'); context.drawImage(image, 0, 0)
+    return context.getImageData(30, 30, 1, 1).data[3]
+  }, bytes.toString('base64'))
+  expect(alpha).toBe(0)
+  await panel.getByRole('button', { name: 'Undo mask stroke' }).click()
+  await expect(panel.getByRole('button', { name: 'Undo mask stroke' })).toBeDisabled()
+  await panel.getByRole('button', { name: 'Reset background removal' }).click()
+  await expect(panel.getByRole('button', { name: 'Download transparent PNG' })).toHaveCount(0)
+})
+
+test('screenshot AI reuses the local person segmentation model', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/screenshot-editor')
+  await page.getByLabel('Import image').setInputFiles(await imageFile(page, 'person.png'))
+  await page.getByRole('button', { name: 'AI', exact: true }).click()
+  const panel = page.getByRole('region', { name: 'Screenshot AI removal' })
+  await panel.getByRole('button', { name: 'Remove person background' }).click()
+  await expect(panel.getByRole('region', { name: 'Before and after preview' })).toBeVisible({ timeout: 90_000 })
+  await expect(panel.getByRole('button', { name: 'Download transparent PNG' })).toBeEnabled()
+})
+
 test('custom workflow previews, saves and exports a queued batch', async ({ page }) => {
   await page.goto('/batch')
   await page.getByText('Custom workflows and multiple jobs', { exact: true }).click()

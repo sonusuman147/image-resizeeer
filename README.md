@@ -14,6 +14,8 @@ Batch Processing also includes saved workflows with resize, crop, compress, conv
 
 The studio also includes searchable tools and help, light/dark/system themes, recent-tool history, local presets and favorites, responsive layouts, and an offline-capable PWA. Each tool has a dedicated URL with instructions and FAQs. Background removal uses on-device person segmentation after an initial model download of about 15 MB; results depend on the image and device.
 
+The 3.1 Screenshot Editor work on `feature/screenshot-editor` adds OCR-assisted replacement text as editable layers, manual color sampling and cleanup, and before/after comparison. Its AI panel reuses the on-device person segmentation model and supports a manually painted transparency mask with undo. The current bundled model detects people; it does not remove arbitrary objects or reconstruct image content. No verified local inpainting model is included. For flat areas, use manual solid-color cleanup and review the result. Modified screenshots are labeled in the editor and exported with a distinct filename; they should not be represented as original records.
+
 Most image exports are PNG, JPG, or WebP. The converter offers AVIF export only when the browser passes an encoder check. HEIC, TIFF, and other uncommon inputs depend on browser decoder support. PDF and ZIP export are available in the relevant tools. Each upload control states its accepted formats and limits. Exact target sizes and official document requirements cannot be guaranteed; users enter and verify their own application requirements.
 
 ## Screenshots

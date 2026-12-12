@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Canvas, FabricImage, Rect, PencilBrush, Line, Triangle, Circle, Group, Text } from 'fabric'
 
-export default function ScreenshotCanvas({ image, onReady, onSelection, onLayersChange, cropMode, onCropRegion, panMode, onPanMode, annotation, redactionEnabled, redactionShape, redactionZones = [], onRedactionRegion, ocrLines = [], selectedOcrId, onSelectOcr }) {
+export default function ScreenshotCanvas({ image, onReady, onSelection, onLayersChange, onCanvasChange, cropMode, onCropRegion, panMode, onPanMode, annotation, redactionEnabled, redactionShape, redactionZones = [], onRedactionRegion, ocrLines = [], selectedOcrId, onSelectOcr, sampleColorEnabled, onSampleColor, maskPainting, maskBrushSize, onMaskStroke }) {
   const element = useRef(null)
   const container = useRef(null)
   const instance = useRef(null)
@@ -13,6 +13,8 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
   const redactionStart = useRef(null)
   const redactionPath = useRef([])
   const [redactionPoints, setRedactionPoints] = useState([])
+  const maskPath = useRef([])
+  const [maskPoints, setMaskPoints] = useState([])
   const stepNumber = useRef(1)
 
   useEffect(() => {
@@ -32,8 +34,8 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
     canvas.on('selection:created', () => onSelection(canvas.getActiveObject()))
     canvas.on('selection:updated', () => onSelection(canvas.getActiveObject()))
     canvas.on('selection:cleared', () => onSelection(null))
-    canvas.on('text:changed', event => onSelection(event.target))
-    canvas.on('object:modified', event => onSelection(event.target))
+    canvas.on('text:changed', event => { onSelection(event.target); onCanvasChange() })
+    canvas.on('object:modified', event => { onSelection(event.target); onCanvasChange() })
     canvas.on('object:moving', event => {
       const object = event.target
       if (!object || object === background) return
@@ -53,7 +55,7 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
     }
     window.addEventListener('keydown', keydown)
     return () => { window.removeEventListener('keydown', keydown); onReady(null); instance.current = null; canvas.dispose() }
-  }, [image, onReady, onSelection, onLayersChange])
+  }, [image, onReady, onSelection, onLayersChange, onCanvasChange])
 
   function cropPoint(event) {
     const bounds = event.currentTarget.getBoundingClientRect()
@@ -101,6 +103,22 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
   const redactionSvg = zone => zone.shape === 'Rectangle'
     ? <rect x={Math.min(zone.points[0].x, zone.points[1].x)} y={Math.min(zone.points[0].y, zone.points[1].y)} width={Math.abs(zone.points[1].x - zone.points[0].x)} height={Math.abs(zone.points[1].y - zone.points[0].y)} />
     : <polygon points={zone.points.map(point => `${point.x},${point.y}`).join(' ')} />
+  function maskDown(event) {
+    event.currentTarget.setPointerCapture(event.pointerId)
+    maskPath.current = [cropPoint(event)]
+    setMaskPoints(maskPath.current)
+  }
+  function maskMove(event) {
+    if (!maskPath.current.length) return
+    maskPath.current = maskPath.current.length < 1000 ? [...maskPath.current, cropPoint(event)] : maskPath.current
+    setMaskPoints(maskPath.current)
+  }
+  function maskUp(event) {
+    if (!maskPath.current.length) return
+    onMaskStroke([...maskPath.current, cropPoint(event)])
+    maskPath.current = []
+    setMaskPoints([])
+  }
 
   useEffect(() => {
     const canvas = instance.current
@@ -221,6 +239,10 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
         {ocrLines.length > 0 && <svg className="absolute inset-0 h-full w-full" viewBox={`0 0 ${image.naturalWidth} ${image.naturalHeight}`} style={{ pointerEvents: 'none' }} aria-label="Detected text regions">{ocrLines.map(line => <rect key={line.id} x={line.bbox.x0} y={line.bbox.y0} width={line.bbox.x1 - line.bbox.x0} height={line.bbox.y1 - line.bbox.y0} fill={selectedOcrId === line.id ? '#facc15' : '#6366f1'} fillOpacity=".22" stroke={selectedOcrId === line.id ? '#ca8a04' : '#6366f1'} strokeWidth="1" style={{ pointerEvents: 'all', cursor: 'pointer' }} onClick={() => onSelectOcr(line.id)} />)}</svg>}
         {redactionEnabled && <div className="absolute inset-0 z-20 cursor-crosshair touch-none" aria-label="Draw redaction region" onPointerDown={redactionDown} onPointerMove={redactionMove} onPointerUp={redactionUp} onPointerCancel={redactionUp}>
           {redactionPoints.length > 1 && <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${image.naturalWidth} ${image.naturalHeight}`} aria-hidden="true"><g fill="#f43f5e" fillOpacity=".2" stroke="#f43f5e" strokeWidth="2">{redactionSvg({ shape: redactionShape, points: redactionPoints })}</g></svg>}
+        </div>}
+        {sampleColorEnabled && <div className="absolute inset-0 z-30 cursor-crosshair touch-none" aria-label="Sample screenshot color" onPointerDown={event => onSampleColor(cropPoint(event))} />}
+        {maskPainting && <div className="absolute inset-0 z-30 cursor-crosshair touch-none" aria-label="Paint background mask" onPointerDown={maskDown} onPointerMove={maskMove} onPointerUp={maskUp} onPointerCancel={maskUp}>
+          {maskPoints.length > 0 && <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${image.naturalWidth} ${image.naturalHeight}`} aria-hidden="true"><polyline points={maskPoints.map(point => `${point.x},${point.y}`).join(' ')} fill="none" stroke="#f43f5e" strokeWidth={maskBrushSize} strokeLinecap="round" strokeLinejoin="round" opacity=".6" /></svg>}
         </div>}
       </div>
     </div>

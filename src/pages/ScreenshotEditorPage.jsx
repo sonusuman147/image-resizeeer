@@ -8,12 +8,37 @@ import { cropRatios, transformScreenshot } from '../utils/screenshotAdjust'
 import { createVisualElement, updateVisualElement } from '../utils/screenshotElements'
 import ScreenshotTextPanel from '../components/ScreenshotTextPanel'
 import { addTextBox, applyTextStyle, initialTextStyle, loadLocalFont, textStyleFromObject } from '../utils/screenshotText'
-import { Textbox } from 'fabric'
+import { FabricImage, Rect, Textbox } from 'fabric'
 import ScreenshotLayersPanel from '../components/ScreenshotLayersPanel'
 import ScreenshotRemovalPanel from '../components/ScreenshotRemovalPanel'
 import ScreenshotOcrPanel from '../components/ScreenshotOcrPanel'
 import { applyRedactions, encodeCleanPng, rasterizeEditor } from '../utils/screenshotRedaction'
-import { createLocalOcrWorker, extractOcrLines, findSensitiveLines } from '../utils/screenshotOcr'
+import { createLocalOcrWorker, extractOcrLines, findSensitiveLines, sampleScreenshotColor, suggestScreenshotText } from '../utils/screenshotOcr'
+import { renderBackground } from '../utils/backgroundImage'
+import { createManualMask, paintMaskStroke } from '../utils/screenshotMask'
+import { segmentScreenshot } from '../utils/screenshotAi'
+import ScreenshotOcrEditPanel from '../components/ScreenshotOcrEditPanel'
+import ScreenshotAiPanel from '../components/ScreenshotAiPanel'
+
+function syncCutoutLayer(canvas, image, mask, options) {
+  const base = canvas.getObjects().find(object => object.layerRole === 'background')
+  const cutout = canvas.getObjects().find(object => object.layerRole === 'cutout')
+  if (!mask) {
+    if (cutout) { const previous = cutout.getElement(); canvas.remove(cutout); if (previous instanceof HTMLCanvasElement) previous.width = previous.height = 0 }
+    if (base) base.visible = true
+    canvas.requestRenderAll()
+    return null
+  }
+  const output = renderBackground(image, mask, { mode: 'transparent', color: '#ffffff', format: 'image/png', ...options })
+  if (cutout) {
+    const previous = cutout.getElement()
+    cutout.setElement(output)
+    if (previous instanceof HTMLCanvasElement) previous.width = previous.height = 0
+  } else canvas.insertAt(1, new FabricImage(output, { left: 0, top: 0, selectable: false, evented: false, layerRole: 'cutout', layerName: 'Transparent foreground' }))
+  if (base) base.visible = false
+  canvas.requestRenderAll()
+  return output
+}
 
 const tabs = [
   { name: 'Capture', description: 'Import an image, paste it, or choose a screen, window, or tab to capture.' },
@@ -23,7 +48,7 @@ const tabs = [
   { name: 'Text', description: 'Add editable text with typography, outlines, and local fonts.' },
   { name: 'Removal', description: 'Redact selected screenshot regions locally.' },
   { name: 'Effects', path: '/photo-editor', description: 'Apply photo adjustments and presets.' },
-  { name: 'AI', path: '/background-remover', description: 'Open on-device portrait segmentation.' },
+  { name: 'AI', description: 'Remove a person background locally or refine a manual mask.' },
   { name: 'Layers', description: 'Organize, group, and protect screenshot editing objects.' },
   { name: 'OCR', description: 'Recognize screenshot text on your device.' },
 ]
@@ -60,7 +85,22 @@ export default function ScreenshotEditorPage() {
   const [selectedOcrId, setSelectedOcrId] = useState(null)
   const [ocrProgress, setOcrProgress] = useState('')
   const [ocrBusy, setOcrBusy] = useState(false)
+  const [ocrEdit, setOcrEdit] = useState(null)
+  const [sampleTarget, setSampleTarget] = useState('')
+  const [editedPreview, setEditedPreview] = useState('')
+  const [previewVersion, setPreviewVersion] = useState(0)
+  const [mask, setMask] = useState(null)
+  const [maskHistory, setMaskHistory] = useState([])
+  const [maskPainting, setMaskPainting] = useState(false)
+  const [maskBrush, setMaskBrush] = useState('erase')
+  const [maskBrushSize, setMaskBrushSize] = useState(24)
+  const [maskOptions, setMaskOptions] = useState({ softness: 70, threshold: 50 })
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiProgress, setAiProgress] = useState(null)
+  const [aiPreview, setAiPreview] = useState('')
   const fontsRef = useRef([])
+  const aiAbort = useRef(null)
+  const aiRequest = useRef(0)
   const ocrWorker = useRef(null)
   const ocrRequest = useRef(0)
   const redactionCounter = useRef(0)
@@ -78,6 +118,7 @@ export default function ScreenshotEditorPage() {
     setLayers([...objects].reverse().map(object => ({ object, id: object.layerId, name: object.layerName, base: !!object.layerRole })))
   }, [])
   const onCanvasReady = useCallback(canvas => { canvasRef.current = canvas; onLayersChange(canvas) }, [onLayersChange])
+  const onCanvasChange = useCallback(() => setPreviewVersion(value => value + 1), [])
   const onSelection = useCallback(object => {
     setSelected(object)
     setSelectedIds(canvasRef.current?.getActiveObjects().map(item => item.layerId) || [])
@@ -85,7 +126,7 @@ export default function ScreenshotEditorPage() {
   }, [])
   const onCropRegion = useCallback(value => setRegion(value), [])
   useEffect(() => () => { request.current++; if (source.current) URL.revokeObjectURL(source.current) }, [])
-  useEffect(() => () => { ocrRequest.current++; ocrWorker.current?.terminate() }, [])
+  useEffect(() => () => { ocrRequest.current++; ocrWorker.current?.terminate(); aiRequest.current++; aiAbort.current?.abort() }, [])
   useEffect(() => () => { fontsRef.current.forEach(({ face, url }) => { document.fonts.delete(face); URL.revokeObjectURL(url) }) }, [])
   useEffect(() => {
     if (!file || tab !== 'Adjust') return
@@ -119,6 +160,31 @@ export default function ScreenshotEditorPage() {
     }, 180)
     return () => { cancelled = true; window.clearTimeout(timer); if (previewUrl) URL.revokeObjectURL(previewUrl); setRedactionPreview('') }
   }, [image, redactionZones, privacySafe, tab, layers])
+  useEffect(() => {
+    if (!image || tab !== 'OCR' || !canvasRef.current) { setEditedPreview(''); return }
+    let cancelled = false, previewUrl = ''
+    const timer = window.setTimeout(async () => {
+      try {
+        const flattened = rasterizeEditor(canvasRef.current, image.naturalWidth, image.naturalHeight)
+        const blob = await encodeCleanPng(flattened)
+        flattened.width = flattened.height = 0
+        if (cancelled) return
+        previewUrl = URL.createObjectURL(blob); setEditedPreview(previewUrl)
+      } catch { if (!cancelled) setEditedPreview('') }
+    }, 160)
+    return () => { cancelled = true; window.clearTimeout(timer); if (previewUrl) URL.revokeObjectURL(previewUrl); setEditedPreview('') }
+  }, [image, tab, layers, previewVersion])
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || !image) return
+    if (!mask) { syncCutoutLayer(canvas, image, null, maskOptions); setAiPreview(''); return }
+    let cancelled = false, previewUrl = ''
+    try {
+      const output = syncCutoutLayer(canvas, image, mask, maskOptions)
+      output.toBlob(blob => { if (!blob || cancelled) return; previewUrl = URL.createObjectURL(blob); setAiPreview(previewUrl) }, 'image/png')
+    } catch (cause) { setError(cause.message) }
+    return () => { cancelled = true; if (previewUrl) URL.revokeObjectURL(previewUrl) }
+  }, [image, mask, maskOptions])
 
   async function importFile(nextFile, preserveOriginal = false) {
     if (!nextFile) return
@@ -130,8 +196,10 @@ export default function ScreenshotEditorPage() {
       if (source.current) URL.revokeObjectURL(source.current)
       source.current = loaded.url
       ocrRequest.current++; ocrWorker.current?.terminate(); ocrWorker.current = null
+      aiRequest.current++; aiAbort.current?.abort(); aiAbort.current = null
       setFile(nextFile); setImage(loaded.img); setUrl(loaded.url); setRegion(null); setSelecting(false); setSelected(null); setSelectedIds([])
       setRedactionZones([]); setRedactionDrawing(false); setOcrLines([]); setSelectedOcrId(null); setOcrProgress(''); setOcrBusy(false)
+      setOcrEdit(null); setSampleTarget(''); setMask(null); setMaskHistory([]); setMaskPainting(false); setAiBusy(false); setAiProgress(null)
       if (!preserveOriginal) setOriginal(nextFile)
     } catch (cause) { if (id === request.current) setError(cause.message) }
     finally { if (id === request.current) setBusy(false) }
@@ -174,6 +242,7 @@ export default function ScreenshotEditorPage() {
       if (id !== ocrRequest.current) return
       const lines = extractOcrLines(result.data)
       setOcrLines(lines); setSelectedOcrId(lines[0]?.id || null)
+      setOcrEdit(lines[0] ? suggestScreenshotText(image, lines[0]) : null)
       setOcrProgress(lines.length ? `Recognition complete · ${lines.length} lines · ${Math.round(result.data.confidence || 0)}% overall confidence` : 'No positioned text detected. Try a clearer screenshot.')
     } catch (cause) { if (id === ocrRequest.current) setError(`OCR could not finish. ${cause.message || cause}`) }
     finally { try { await worker?.terminate() } catch { /* worker may already be stopped after image replacement */ } if (ocrWorker.current === worker) ocrWorker.current = null; if (id === ocrRequest.current) setOcrBusy(false) }
@@ -188,6 +257,63 @@ export default function ScreenshotEditorPage() {
     const pad = 3
     addRedactionRegion({ shape: 'Rectangle', points: [{ x: Math.max(0, item.bbox.x0 - pad), y: Math.max(0, item.bbox.y0 - pad) }, { x: Math.min(image.naturalWidth, item.bbox.x1 + pad), y: Math.min(image.naturalHeight, item.bbox.y1 + pad) }] }, { ...redaction, mode: 'Solid' })
   }
+  function selectOcrLine(id) {
+    setSelectedOcrId(id)
+    const line = ocrLines.find(item => item.id === id)
+    if (line) setOcrEdit(suggestScreenshotText(image, line))
+  }
+  function correctOcrLine(id, value) {
+    setOcrLines(current => current.map(line => line.id === id ? { ...line, text: value } : line))
+    if (id === selectedOcrId) setOcrEdit(current => current ? { ...current, text: value } : current)
+  }
+  function sampleOcrColor(point) {
+    if (!sampleTarget || !image) return
+    const color = sampleScreenshotColor(image, point.x, point.y)
+    setOcrEdit(current => current ? { ...current, [sampleTarget === 'text' ? 'color' : 'background']: color } : current)
+    setSampleTarget('')
+  }
+  function coverOcrRegion() {
+    const line = ocrLines.find(item => item.id === selectedOcrId)
+    const canvas = canvasRef.current
+    if (!line || !ocrEdit || !canvas) return
+    const { x0, y0, x1, y1 } = line.bbox
+    const cover = new Rect({ left: Math.max(0, x0 - 2), top: Math.max(0, y0 - 2), width: Math.max(1, x1 - x0 + 4), height: Math.max(1, y1 - y0 + 4), fill: ocrEdit.background, strokeWidth: 0, visualKind: 'Manual cleanup', layerName: 'Manual cleanup · edited' })
+    const cutoutIndex = canvas.getObjects().findIndex(object => object.layerRole === 'cutout')
+    canvas.insertAt(cutoutIndex < 0 ? 1 : cutoutIndex + 1, cover)
+    canvas.setActiveObject(cover); canvas.requestRenderAll(); setPreviewVersion(value => value + 1)
+  }
+  function addOcrReplacement() {
+    const canvas = canvasRef.current
+    if (!canvas || !ocrEdit) return
+    const style = { ...initialTextStyle, ...ocrEdit, fontSize: Math.max(8, Math.min(400, Number(ocrEdit.fontSize) || 8)), letterSpacing: Number(ocrEdit.letterSpacing) || 0 }
+    const object = addTextBox(canvas, style)
+    object.set({ left: ocrEdit.x, top: ocrEdit.y, width: Math.max(30, ocrEdit.width + 12), angle: ocrEdit.rotation, visualKind: 'OCR replacement text', layerName: 'Modified text · not original' })
+    object.initDimensions(); object.setCoords(); canvas.requestRenderAll(); onLayersChange(canvas); setPreviewVersion(value => value + 1)
+  }
+  function cancelAi() { aiRequest.current++; aiAbort.current?.abort(); aiAbort.current = null; setAiBusy(false); setAiProgress(null) }
+  async function processAi() {
+    if (!image || aiBusy) return
+    const id = ++aiRequest.current
+    const controller = new AbortController(); aiAbort.current = controller
+    setAiBusy(true); setError(''); setAiProgress({ phase: 'Preparing local model', percent: null })
+    try {
+      const result = await segmentScreenshot(image, value => { if (id === aiRequest.current) setAiProgress(value) }, controller.signal)
+      if (id !== aiRequest.current) return
+      setMaskHistory(current => mask ? [...current, mask].slice(-10) : current)
+      setMask(result); setMaskPainting(false)
+    } catch (cause) { if (id === aiRequest.current && cause.name !== 'AbortError') setError(cause.message) }
+    finally { if (id === aiRequest.current) { setAiBusy(false); setAiProgress(null); aiAbort.current = null } }
+  }
+  function paintMask(points) {
+    if (!mask || !image) return
+    setMaskHistory(current => [...current, mask].slice(-10))
+    setMask(paintMaskStroke(mask, points, image.naturalWidth, image.naturalHeight, Math.max(2, Math.min(200, maskBrushSize)), maskBrush))
+  }
+  function undoMask() {
+    if (!maskHistory.length) return
+    setMask(maskHistory.at(-1)); setMaskHistory(current => current.slice(0, -1))
+  }
+  function resetAi() { cancelAi(); setMask(null); setMaskHistory([]); setMaskPainting(false) }
   async function applyAdjust() {
     if (!file) return
     setBusy(true); setError('')
@@ -285,19 +411,34 @@ export default function ScreenshotEditorPage() {
     }
     canvas.requestRenderAll()
   }
-  async function downloadEdited() {
+  async function downloadEdited(transparent = false) {
     const canvas = canvasRef.current
     if (!canvas || !file) return
     setBusy(true); setError('')
+    const base = canvas.getObjects().find(object => object.layerRole === 'background')
+    const wasVisible = base?.visible
     try {
-      const flattened = rasterizeEditor(canvas, image.naturalWidth, image.naturalHeight)
+      let flattened
+      if (mask && (transparent || base?.visible === false)) {
+        flattened = renderBackground(image, mask, { mode: 'transparent', color: '#ffffff', format: 'image/png', ...maskOptions })
+        const cutout = canvas.getObjects().find(object => object.layerRole === 'cutout')
+        const cutoutVisible = cutout?.visible
+        if (base) base.visible = false
+        if (cutout) cutout.visible = false
+        try {
+          const overlays = rasterizeEditor(canvas, image.naturalWidth, image.naturalHeight)
+          flattened.getContext('2d').drawImage(overlays, 0, 0)
+          overlays.width = overlays.height = 0
+        } finally { if (cutout) cutout.visible = cutoutVisible }
+      } else flattened = rasterizeEditor(canvas, image.naturalWidth, image.naturalHeight)
       const output = applyRedactions(flattened, redactionZones, privacySafe)
       flattened.width = flattened.height = 0
       const blob = await encodeCleanPng(output)
       output.width = output.height = 0
-      downloadBlob(blob, file.name.replace(/\.[^.]+$/, '') + (privacySafe ? '-privacy-clean.png' : '-edited.png'))
+      const modified = canvas.getObjects().some(object => object.visualKind === 'OCR replacement text')
+      downloadBlob(blob, file.name.replace(/\.[^.]+$/, '') + (transparent && mask ? '-transparent.png' : privacySafe ? '-privacy-clean.png' : modified ? '-modified-screenshot.png' : '-edited.png'))
     } catch (cause) { setError(cause.message) }
-    finally { setBusy(false) }
+    finally { if (base) { base.visible = wasVisible; canvas.requestRenderAll() } setBusy(false) }
   }
   return <div onPaste={paste} className="space-y-4" aria-label="Screenshot editor workspace">
     <nav aria-label="Screenshot editor actions" className="studio-card flex flex-wrap items-center gap-2 p-3">
@@ -305,10 +446,11 @@ export default function ScreenshotEditorPage() {
       <label className="studio-input inline-flex cursor-pointer items-center gap-2 text-sm"><ImagePlus size={17} aria-hidden="true" />{file ? 'Replace image' : 'Import image'}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" className="sr-only" onChange={event => { void importFile(event.target.files?.[0]); event.target.value = '' }} /></label>
       <button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => setLeftOpen(!leftOpen)} aria-expanded={leftOpen}><PanelLeftClose size={17} aria-hidden="true" />Tools</button>
       <button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => setRightOpen(!rightOpen)} aria-expanded={rightOpen}><PanelRightClose size={17} aria-hidden="true" />Properties</button>
-      {file && <button type="button" className="studio-input ml-auto inline-flex items-center gap-2 text-sm" onClick={downloadEdited} disabled={busy}><Download size={17} aria-hidden="true" />{privacySafe ? 'Download privacy-clean PNG' : 'Download edited PNG'}</button>}
+      {layers.some(layer => layer.object.visualKind === 'OCR replacement text') && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-100">Modified screenshot</span>}
+      {file && <button type="button" className="studio-input ml-auto inline-flex items-center gap-2 text-sm" onClick={() => downloadEdited()} disabled={busy}><Download size={17} aria-hidden="true" />{privacySafe ? 'Download privacy-clean PNG' : 'Download edited PNG'}</button>}
     </nav>
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,15rem)]">
-      {leftOpen && <div className="min-w-0 space-y-3"><nav aria-label="Editor tools" className="studio-card flex gap-2 overflow-x-auto p-3 lg:flex-col">{tabs.map(item => <button key={item.name} type="button" aria-current={tab === item.name ? 'page' : undefined} onClick={() => { setTab(item.name); setRedactionDrawing(false) }} className={`shrink-0 rounded-xl px-4 py-3 text-left text-sm font-medium transition-colors ${tab === item.name ? 'bg-indigo-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}>{item.name}</button>)}</nav>{file && tab === 'OCR' && <ScreenshotOcrPanel language={ocrLanguage} onLanguage={value => { setOcrLanguage(value); setOcrLines([]); setSelectedOcrId(null); setOcrProgress('') }} onRecognize={recognizeScreenshot} busy={ocrBusy} progress={ocrProgress} lines={ocrLines} selectedId={selectedOcrId} onSelect={setSelectedOcrId} onCorrect={(id, value) => setOcrLines(current => current.map(line => line.id === id ? { ...line, text: value } : line))} onCopySelected={() => copyOcrText(true)} onCopyAll={() => copyOcrText(false)} />}</div>}
+      {leftOpen && <div className="min-w-0 space-y-3"><nav aria-label="Editor tools" className="studio-card flex gap-2 overflow-x-auto p-3 lg:flex-col">{tabs.map(item => <button key={item.name} type="button" aria-current={tab === item.name ? 'page' : undefined} onClick={() => { setTab(item.name); setRedactionDrawing(false); setMaskPainting(false); setSampleTarget('') }} className={`shrink-0 rounded-xl px-4 py-3 text-left text-sm font-medium transition-colors ${tab === item.name ? 'bg-indigo-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}>{item.name}</button>)}</nav>{file && tab === 'OCR' && <ScreenshotOcrPanel language={ocrLanguage} onLanguage={value => { setOcrLanguage(value); setOcrLines([]); setSelectedOcrId(null); setOcrEdit(null); setOcrProgress('') }} onRecognize={recognizeScreenshot} busy={ocrBusy} progress={ocrProgress} lines={ocrLines} selectedId={selectedOcrId} onSelect={selectOcrLine} onCorrect={correctOcrLine} onCopySelected={() => copyOcrText(true)} onCopyAll={() => copyOcrText(false)} />}</div>}
       <div className="studio-card min-w-0 space-y-4 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-display text-lg font-semibold">{active.name}</h2><p className="text-sm text-slate-500 dark:text-slate-300">{active.description}</p></div>{file && <span className="text-xs text-slate-500">{image.naturalWidth} × {image.naturalHeight}px</span>}</div>
         {active.path && <Link to={active.path} className="studio-button inline-flex">Open {active.name} tool</Link>}
@@ -348,9 +490,11 @@ export default function ScreenshotEditorPage() {
         {file && tab === 'Text' && <ScreenshotTextPanel style={textStyle} onChange={changeTextStyle} onAdd={addText} onFontUpload={uploadFont} customFonts={customFonts} selectedText={selected instanceof Textbox} />}
         {file && tab === 'Layers' && <ScreenshotLayersPanel canvas={canvasRef.current} layers={layers} selectedIds={selectedIds} onRefresh={onLayersChange} />}
         {file && tab === 'Removal' && <ScreenshotRemovalPanel settings={redaction} onChange={(key, value) => setRedaction(current => ({ ...current, [key]: value }))} drawing={redactionDrawing} onDrawing={value => { setRedactionDrawing(value); setSelecting(false) }} zones={redactionZones} onRemove={id => setRedactionZones(current => current.filter(zone => zone.id !== id))} onClear={() => setRedactionZones([])} preview={redactionPreview} privacySafe={privacySafe} onPrivacySafe={setPrivacySafe} suggestions={sensitiveSuggestions} onAddSuggestion={addSensitiveSuggestion} onScan={() => { if (!ocrLines.length) void recognizeScreenshot(); else setOcrProgress(`Found ${sensitiveSuggestions.length} sensitive text suggestions`) }} scanning={ocrBusy} />}
+        {file && tab === 'OCR' && ocrEdit && <ScreenshotOcrEditPanel edit={ocrEdit} onChange={(key, value) => setOcrEdit(current => ({ ...current, [key]: value }))} onCover={coverOcrRegion} onAddText={addOcrReplacement} sampling={sampleTarget} onSample={setSampleTarget} originalUrl={url} editedUrl={editedPreview} dimensions={{ width: image.naturalWidth, height: image.naturalHeight }} onRefresh={() => setPreviewVersion(value => value + 1)} />}
+        {file && tab === 'AI' && <ScreenshotAiPanel mask={mask} busy={aiBusy} progress={aiProgress} onProcess={processAi} onCancel={cancelAi} onManual={() => { setMaskHistory(current => mask ? [...current, mask].slice(-10) : current); setMask(createManualMask(image.naturalWidth, image.naturalHeight)); setMaskPainting(false) }} onUndo={undoMask} canUndo={maskHistory.length > 0} onReset={resetAi} painting={maskPainting} onPainting={value => { setMaskPainting(value); setSelecting(false) }} brush={maskBrush} onBrush={setMaskBrush} brushSize={maskBrushSize} onBrushSize={setMaskBrushSize} softness={maskOptions.softness} threshold={maskOptions.threshold} onSoftness={value => setMaskOptions(current => ({ ...current, softness: value }))} onThreshold={value => setMaskOptions(current => ({ ...current, threshold: value }))} onTransparent={() => downloadEdited(true)} onCleanup={() => { setTab('Removal'); setRedaction(current => ({ ...current, mode: 'Solid' })); setRedactionDrawing(true); setMaskPainting(false) }} preview={aiPreview} originalUrl={url} dimensions={{ width: image.naturalWidth, height: image.naturalHeight }} />}
         <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] p-4 dark:bg-[repeating-conic-gradient(#334155_0%_25%,#0f172a_0%_50%)]"
           onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void importFile(event.dataTransfer.files?.[0]) }}>
-          {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} onLayersChange={onLayersChange} cropMode={selecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} redactionEnabled={tab === 'Removal' && redactionDrawing} redactionShape={redaction.shape} redactionZones={redactionZones} onRedactionRegion={addRedactionRegion} ocrLines={tab === 'OCR' ? ocrLines : []} selectedOcrId={selectedOcrId} onSelectOcr={setSelectedOcrId} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}
+          {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} onLayersChange={onLayersChange} onCanvasChange={onCanvasChange} cropMode={selecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} redactionEnabled={tab === 'Removal' && redactionDrawing} redactionShape={redaction.shape} redactionZones={redactionZones} onRedactionRegion={addRedactionRegion} ocrLines={tab === 'OCR' ? ocrLines : []} selectedOcrId={selectedOcrId} onSelectOcr={selectOcrLine} sampleColorEnabled={tab === 'OCR' && !!sampleTarget} onSampleColor={sampleOcrColor} maskPainting={tab === 'AI' && maskPainting} maskBrushSize={maskBrushSize} onMaskStroke={paintMask} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}
         </div>
         {file && <div className="flex flex-wrap gap-2"><button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(!selecting); setRedactionDrawing(false); setRegion(null) }}><Crop size={16} aria-hidden="true" />{selecting ? 'Cancel region' : 'Select region'}</button>{region?.width > 0 && region?.height > 0 && <button type="button" className="studio-button" onClick={applyCrop} disabled={busy}>Crop to region</button>}<button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(false); setRegion(null) }}><RotateCcw size={16} aria-hidden="true" />Clear selection</button></div>}
       </div>
