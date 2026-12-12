@@ -4,6 +4,7 @@ import { Camera, Crop, Download, ImagePlus, PanelLeftClose, PanelRightClose, Rot
 import { cropScreenshot, captureScreen } from '../utils/screenshotCapture'
 import { downloadBlob, formatBytes, loadImage } from '../utils/resizeImage'
 import ScreenshotCanvas from '../components/ScreenshotCanvas'
+import { cropRatios, transformScreenshot } from '../utils/screenshotAdjust'
 
 const tabs = [
   { name: 'Capture', description: 'Import an image, paste it, or choose a screen, window, or tab to capture.' },
@@ -30,6 +31,10 @@ export default function ScreenshotEditorPage() {
   const [error, setError] = useState('')
   const [selected, setSelected] = useState(null)
   const [panMode, setPanMode] = useState(false)
+  const [original, setOriginal] = useState(null)
+  const [adjust, setAdjust] = useState({ ratio: '', shape: 'Rectangle', width: '', height: '', locked: false, rotation: '0', flipX: false, flipY: false })
+  const [annotation, setAnnotation] = useState({ tool: 'Select', color: '#4f46e5', width: 4, opacity: 100 })
+  const [adjustPreview, setAdjustPreview] = useState('')
   const source = useRef(null)
   const request = useRef(0)
   const canvasRef = useRef(null)
@@ -37,8 +42,22 @@ export default function ScreenshotEditorPage() {
   const onSelection = useCallback(object => setSelected(object), [])
   const onCropRegion = useCallback(value => setRegion(value), [])
   useEffect(() => () => { request.current++; if (source.current) URL.revokeObjectURL(source.current) }, [])
+  useEffect(() => {
+    if (!file || tab !== 'Adjust') return
+    let cancelled = false
+    let previewUrl = ''
+    const timer = window.setTimeout(async () => {
+      try {
+        const output = await transformScreenshot(file, { ...adjust, ratio: cropRatios[adjust.ratio] || null })
+        if (cancelled) return
+        previewUrl = URL.createObjectURL(output)
+        setAdjustPreview(previewUrl)
+      } catch { if (!cancelled) setAdjustPreview('') }
+    }, 180)
+    return () => { cancelled = true; window.clearTimeout(timer); if (previewUrl) URL.revokeObjectURL(previewUrl); setAdjustPreview('') }
+  }, [file, adjust, tab])
 
-  async function importFile(nextFile) {
+  async function importFile(nextFile, preserveOriginal = false) {
     if (!nextFile) return
     const id = ++request.current
     setBusy(true); setError('')
@@ -48,6 +67,7 @@ export default function ScreenshotEditorPage() {
       if (source.current) URL.revokeObjectURL(source.current)
       source.current = loaded.url
       setFile(nextFile); setImage(loaded.img); setUrl(loaded.url); setRegion(null); setSelecting(false)
+      if (!preserveOriginal) setOriginal(nextFile)
     } catch (cause) { if (id === request.current) setError(cause.message) }
     finally { if (id === request.current) setBusy(false) }
   }
@@ -62,7 +82,7 @@ export default function ScreenshotEditorPage() {
   async function applyCrop() {
     if (!region || !file) return
     setBusy(true); setError('')
-    try { await importFile(await cropScreenshot(file, { x: region.x / image.naturalWidth, y: region.y / image.naturalHeight, width: region.width / image.naturalWidth, height: region.height / image.naturalHeight })) }
+    try { await importFile(await cropScreenshot(file, { x: region.x / image.naturalWidth, y: region.y / image.naturalHeight, width: region.width / image.naturalWidth, height: region.height / image.naturalHeight }), true) }
     catch (cause) { setError(cause.message) }
     finally { setBusy(false) }
   }
@@ -72,6 +92,23 @@ export default function ScreenshotEditorPage() {
     if (item) { event.preventDefault(); void importFile(item.getAsFile()) }
   }
   const active = tabs.find(item => item.name === tab)
+  async function applyAdjust() {
+    if (!file) return
+    setBusy(true); setError('')
+    try { await importFile(await transformScreenshot(file, { ...adjust, ratio: cropRatios[adjust.ratio] || null }), true) }
+    catch (cause) { setError(cause.message) }
+    finally { setBusy(false) }
+  }
+  function changeDimension(key, value) {
+    setAdjust(current => {
+      const next = { ...current, [key]: value }
+      if (current.locked && image && Number(value) > 0) {
+        const ratio = current.ratio && cropRatios[current.ratio] ? cropRatios[current.ratio] : image.naturalWidth / image.naturalHeight
+        next[key === 'width' ? 'height' : 'width'] = String(Math.round(key === 'width' ? Number(value) / ratio : Number(value) * ratio))
+      }
+      return next
+    })
+  }
   async function downloadEdited() {
     const canvas = canvasRef.current
     if (!canvas || !file) return
@@ -103,9 +140,28 @@ export default function ScreenshotEditorPage() {
       <div className="studio-card min-w-0 space-y-4 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-display text-lg font-semibold">{active.name}</h2><p className="text-sm text-slate-500 dark:text-slate-300">{active.description}</p></div>{file && <span className="text-xs text-slate-500">{image.naturalWidth} × {image.naturalHeight}px</span>}</div>
         {active.path && <Link to={active.path} className="studio-button inline-flex">Open {active.name} tool</Link>}
+        {file && tab === 'Adjust' && <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <label className="text-sm">Crop ratio<select className="studio-input ml-2" value={adjust.ratio} onChange={e => setAdjust({ ...adjust, ratio: e.target.value })}><option value="">None</option>{Object.keys(cropRatios).map(value => <option key={value}>{value}</option>)}</select></label>
+          <label className="text-sm">Crop shape<select className="studio-input ml-2" value={adjust.shape} onChange={e => setAdjust({ ...adjust, shape: e.target.value })}>{['Rectangle', 'Rounded', 'Circle', 'Heart', 'Hexagon'].map(value => <option key={value}>{value}</option>)}</select></label>
+          <label className="text-sm">Width<input className="studio-input ml-2 w-24" type="number" min="1" value={adjust.width} onChange={e => changeDimension('width', e.target.value)} /></label>
+          <label className="text-sm">Height<input className="studio-input ml-2 w-24" type="number" min="1" value={adjust.height} onChange={e => changeDimension('height', e.target.value)} /></label>
+          <label className="text-sm"><input type="checkbox" checked={adjust.locked} onChange={e => setAdjust({ ...adjust, locked: e.target.checked })} /> Lock ratio</label>
+          <label className="text-sm">Rotate degrees<input className="studio-input ml-2 w-24" type="number" step=".1" value={adjust.rotation} onChange={e => setAdjust({ ...adjust, rotation: e.target.value })} /></label>
+          <label className="text-sm"><input type="checkbox" checked={adjust.flipX} onChange={e => setAdjust({ ...adjust, flipX: e.target.checked })} /> Flip horizontally</label>
+          <label className="text-sm"><input type="checkbox" checked={adjust.flipY} onChange={e => setAdjust({ ...adjust, flipY: e.target.checked })} /> Flip vertically</label>
+          <button type="button" className="studio-button" onClick={applyAdjust} disabled={busy}>Apply adjustments</button>
+          <button type="button" className="studio-input" onClick={() => { if (original) void importFile(original, true); setAdjust({ ratio: '', shape: 'Rectangle', width: '', height: '', locked: false, rotation: '0', flipX: false, flipY: false }) }}>Reset to original</button>
+          {adjustPreview && <div className="basis-full"><p className="mb-2 text-xs text-slate-500">Live adjustment preview</p><img src={adjustPreview} alt="Preview of crop and rotation settings" className="max-h-56 max-w-full rounded-lg border border-slate-300 object-contain dark:border-slate-600" /></div>}
+        </div>}
+        {file && tab === 'Draw' && <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <label className="text-sm">Tool<select className="studio-input ml-2" value={annotation.tool} onChange={e => setAnnotation({ ...annotation, tool: e.target.value })}>{['Select', 'Pen', 'Pencil', 'Highlighter', 'Marker', 'Line', 'Arrow', 'Double arrow', 'Dashed line', 'Dotted line'].map(value => <option key={value}>{value}</option>)}</select></label>
+          <label className="text-sm">Color<input className="ml-2" type="color" value={annotation.color} onChange={e => setAnnotation({ ...annotation, color: e.target.value })} /></label>
+          <label className="text-sm">Stroke width<input className="studio-input ml-2 w-20" type="number" min="1" max="60" value={annotation.width} onChange={e => setAnnotation({ ...annotation, width: Number(e.target.value) })} /></label>
+          <label className="text-sm">Opacity<input className="ml-2" type="range" min="10" max="100" value={annotation.opacity} onChange={e => setAnnotation({ ...annotation, opacity: Number(e.target.value) })} /></label>
+        </div>}
         <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] p-4 dark:bg-[repeating-conic-gradient(#334155_0%_25%,#0f172a_0%_50%)]"
           onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void importFile(event.dataTransfer.files?.[0]) }}>
-          {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} cropMode={selecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}
+          {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} cropMode={selecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}
         </div>
         {file && <div className="flex flex-wrap gap-2"><button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(!selecting); setRegion(null) }}><Crop size={16} aria-hidden="true" />{selecting ? 'Cancel region' : 'Select region'}</button>{region?.width > 0 && region?.height > 0 && <button type="button" className="studio-button" onClick={applyCrop} disabled={busy}>Crop to region</button>}<button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(false); setRegion(null) }}><RotateCcw size={16} aria-hidden="true" />Clear selection</button></div>}
       </div>

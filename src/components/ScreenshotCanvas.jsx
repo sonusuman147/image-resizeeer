@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Canvas, FabricImage, Rect } from 'fabric'
+import { Canvas, FabricImage, Rect, PencilBrush, Line, Triangle, Circle, Group, Text } from 'fabric'
 
-export default function ScreenshotCanvas({ image, onReady, onSelection, cropMode, onCropRegion, panMode, onPanMode }) {
+export default function ScreenshotCanvas({ image, onReady, onSelection, cropMode, onCropRegion, panMode, onPanMode, annotation }) {
   const element = useRef(null)
   const container = useRef(null)
   const instance = useRef(null)
@@ -10,6 +10,7 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, cropMode
   const cropStart = useRef(null)
   const cropRegion = useRef(null)
   const [region, setRegion] = useState(null)
+  const stepNumber = useRef(1)
 
   useEffect(() => {
     if (!image || !element.current) return
@@ -84,6 +85,61 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, cropMode
     return () => { up(); canvas.off('mouse:down', down); canvas.off('mouse:move', move); canvas.off('mouse:up', up) }
   }, [panMode, image])
 
+  useEffect(() => {
+    const canvas = instance.current
+    if (!canvas) return
+    canvas.isDrawingMode = ['Pen', 'Pencil', 'Highlighter', 'Marker'].includes(annotation.tool)
+    if (canvas.isDrawingMode) {
+      const brush = new PencilBrush(canvas)
+      const opacity = annotation.opacity / 100 * (annotation.tool === 'Highlighter' ? .4 : annotation.tool === 'Marker' ? .73 : 1)
+      brush.color = annotation.color + Math.round(opacity * 255).toString(16).padStart(2, '0')
+      brush.width = annotation.tool === 'Pencil' ? Math.max(1, annotation.width / 2) : annotation.tool === 'Highlighter' ? annotation.width * 4 : annotation.width
+      canvas.freeDrawingBrush = brush
+    }
+    if (!['Line', 'Arrow', 'Double arrow', 'Dashed line', 'Dotted line'].includes(annotation.tool)) return
+    let start = null
+    const down = event => { start = canvas.getScenePoint(event.e) }
+    const up = event => {
+      if (!start) return
+      const end = canvas.getScenePoint(event.e)
+      const dx = end.x - start.x, dy = end.y - start.y
+      if (Math.hypot(dx, dy) < 3) { start = null; return }
+      const line = new Line([start.x, start.y, end.x, end.y], {
+        stroke: annotation.color, strokeWidth: annotation.width, opacity: annotation.opacity / 100,
+        strokeDashArray: annotation.tool === 'Dashed line' ? [annotation.width * 4, annotation.width * 2] : annotation.tool === 'Dotted line' ? [annotation.width, annotation.width * 2] : null,
+      })
+      const objects = [line]
+      for (const atStart of annotation.tool === 'Double arrow' ? [false, true] : annotation.tool === 'Arrow' ? [false] : []) {
+        objects.push(new Triangle({
+          left: atStart ? start.x : end.x, top: atStart ? start.y : end.y, originX: 'center', originY: 'center',
+          width: annotation.width * 5, height: annotation.width * 6, fill: annotation.color,
+          angle: Math.atan2(dy, dx) * 180 / Math.PI + (atStart ? -90 : 90), opacity: annotation.opacity / 100,
+        }))
+      }
+      const object = objects.length > 1 ? new Group(objects) : line
+      canvas.add(object); canvas.setActiveObject(object); canvas.requestRenderAll(); onSelection(object)
+      start = null
+    }
+    canvas.on('mouse:down', down); canvas.on('mouse:up', up)
+    return () => { canvas.off('mouse:down', down); canvas.off('mouse:up', up); canvas.isDrawingMode = false }
+  }, [annotation, image, onSelection])
+
+  function addStepMarker() {
+    const canvas = instance.current
+    if (!canvas) return
+    const centerX = canvas.width * .5, centerY = canvas.height * .5
+    const circle = new Circle({ radius: 18, fill: annotation.color, originX: 'center', originY: 'center', left: centerX, top: centerY })
+    const label = new Text(String(stepNumber.current++), { fontSize: 20, fill: '#ffffff', fontWeight: 'bold', originX: 'center', originY: 'center', left: centerX, top: centerY })
+    const object = new Group([circle, label])
+    canvas.add(object); canvas.setActiveObject(object); canvas.requestRenderAll(); onSelection(object)
+  }
+  function eraseSelected() {
+    const canvas = instance.current
+    const object = canvas?.getActiveObject()
+    if (!object) return
+    canvas.remove(object); canvas.discardActiveObject(); canvas.requestRenderAll(); onSelection(null)
+  }
+
   function addRectangle() {
     const canvas = instance.current
     if (!canvas) return
@@ -113,6 +169,8 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, cropMode
   return <div className="space-y-3">
     <div className="flex flex-wrap gap-2">
       <button type="button" className="studio-input" onClick={addRectangle}>Add rectangle</button>
+      <button type="button" className="studio-input" onClick={addStepMarker}>Add step marker</button>
+      <button type="button" className="studio-input" onClick={eraseSelected}>Erase selected</button>
       <button type="button" className="studio-input" onClick={() => changeZoom(zoom - 25)} aria-label="Zoom out">−</button>
       <span className="self-center text-sm">{zoom}%</span>
       <button type="button" className="studio-input" onClick={() => changeZoom(zoom + 25)} aria-label="Zoom in">+</button>
