@@ -1,0 +1,277 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Camera, Crop, Download, ImagePlus, PanelLeftClose, PanelRightClose, RotateCcw } from 'lucide-react'
+import { cropScreenshot, captureScreen } from '../utils/screenshotCapture'
+import { downloadBlob, formatBytes, loadImage } from '../utils/resizeImage'
+import ScreenshotCanvas from '../components/ScreenshotCanvas'
+import { cropRatios, transformScreenshot } from '../utils/screenshotAdjust'
+import { createVisualElement, updateVisualElement } from '../utils/screenshotElements'
+import ScreenshotTextPanel from '../components/ScreenshotTextPanel'
+import { addTextBox, applyTextStyle, initialTextStyle, loadLocalFont, textStyleFromObject } from '../utils/screenshotText'
+import { Textbox } from 'fabric'
+
+const tabs = [
+  { name: 'Capture', description: 'Import an image, paste it, or choose a screen, window, or tab to capture.' },
+  { name: 'Adjust', path: '/photo-editor', description: 'Open brightness, contrast, and color controls.' },
+  { name: 'Draw', path: '/watermark', description: 'Add a text or logo mark to your screenshot.' },
+  { name: 'Shapes', description: 'Add and arrange editable shapes, callouts, labels, and stickers.' },
+  { name: 'Text', description: 'Add editable text with typography, outlines, and local fonts.' },
+  { name: 'Removal', path: '/background-remover', description: 'Use a manual mask or remove a portrait background.' },
+  { name: 'Effects', path: '/photo-editor', description: 'Apply photo adjustments and presets.' },
+  { name: 'AI', path: '/background-remover', description: 'Open on-device portrait segmentation.' },
+  { name: 'Layers', path: '/collage', description: 'Arrange multiple images in a custom layout.' },
+]
+
+export default function ScreenshotEditorPage() {
+  const [file, setFile] = useState(null)
+  const [image, setImage] = useState(null)
+  const [url, setUrl] = useState('')
+  const [tab, setTab] = useState('Capture')
+  const [leftOpen, setLeftOpen] = useState(true)
+  const [rightOpen, setRightOpen] = useState(true)
+  const [selecting, setSelecting] = useState(false)
+  const [region, setRegion] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [selected, setSelected] = useState(null)
+  const [panMode, setPanMode] = useState(false)
+  const [original, setOriginal] = useState(null)
+  const [adjust, setAdjust] = useState({ ratio: '', shape: 'Rectangle', width: '', height: '', locked: false, rotation: '0', flipX: false, flipY: false })
+  const [annotation, setAnnotation] = useState({ tool: 'Select', color: '#4f46e5', width: 4, opacity: 100 })
+  const [adjustPreview, setAdjustPreview] = useState('')
+  const [elementStyle, setElementStyle] = useState({ fill: '#6366f1', border: '#312e81', borderWidth: 2, opacity: 100, shadow: false, text: 'Label', emoji: '⭐' })
+  const [textStyle, setTextStyle] = useState(initialTextStyle)
+  const [customFonts, setCustomFonts] = useState([])
+  const fontsRef = useRef([])
+  const source = useRef(null)
+  const request = useRef(0)
+  const canvasRef = useRef(null)
+  const onCanvasReady = useCallback(canvas => { canvasRef.current = canvas }, [])
+  const onSelection = useCallback(object => { setSelected(object); if (object instanceof Textbox) setTextStyle(textStyleFromObject(object)) }, [])
+  const onCropRegion = useCallback(value => setRegion(value), [])
+  useEffect(() => () => { request.current++; if (source.current) URL.revokeObjectURL(source.current) }, [])
+  useEffect(() => () => { fontsRef.current.forEach(({ face, url }) => { document.fonts.delete(face); URL.revokeObjectURL(url) }) }, [])
+  useEffect(() => {
+    if (!file || tab !== 'Adjust') return
+    let cancelled = false
+    let previewUrl = ''
+    const timer = window.setTimeout(async () => {
+      try {
+        const output = await transformScreenshot(file, { ...adjust, ratio: cropRatios[adjust.ratio] || null })
+        if (cancelled) return
+        previewUrl = URL.createObjectURL(output)
+        setAdjustPreview(previewUrl)
+      } catch { if (!cancelled) setAdjustPreview('') }
+    }, 180)
+    return () => { cancelled = true; window.clearTimeout(timer); if (previewUrl) URL.revokeObjectURL(previewUrl); setAdjustPreview('') }
+  }, [file, adjust, tab])
+
+  async function importFile(nextFile, preserveOriginal = false) {
+    if (!nextFile) return
+    const id = ++request.current
+    setBusy(true); setError('')
+    try {
+      const loaded = await loadImage(nextFile)
+      if (id !== request.current) { URL.revokeObjectURL(loaded.url); return }
+      if (source.current) URL.revokeObjectURL(source.current)
+      source.current = loaded.url
+      setFile(nextFile); setImage(loaded.img); setUrl(loaded.url); setRegion(null); setSelecting(false)
+      if (!preserveOriginal) setOriginal(nextFile)
+    } catch (cause) { if (id === request.current) setError(cause.message) }
+    finally { if (id === request.current) setBusy(false) }
+  }
+
+  async function capture() {
+    setBusy(true); setError('')
+    try { await importFile(await captureScreen()) }
+    catch (cause) { setError(cause.message) }
+    finally { setBusy(false) }
+  }
+
+  async function applyCrop() {
+    if (!region || !file) return
+    setBusy(true); setError('')
+    try { await importFile(await cropScreenshot(file, { x: region.x / image.naturalWidth, y: region.y / image.naturalHeight, width: region.width / image.naturalWidth, height: region.height / image.naturalHeight }), true) }
+    catch (cause) { setError(cause.message) }
+    finally { setBusy(false) }
+  }
+  function paste(event) {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+    const item = [...(event.clipboardData?.items || [])].find(entry => entry.type.startsWith('image/'))
+    if (item) { event.preventDefault(); void importFile(item.getAsFile()) }
+  }
+  const active = tabs.find(item => item.name === tab)
+  async function applyAdjust() {
+    if (!file) return
+    setBusy(true); setError('')
+    try { await importFile(await transformScreenshot(file, { ...adjust, ratio: cropRatios[adjust.ratio] || null }), true) }
+    catch (cause) { setError(cause.message) }
+    finally { setBusy(false) }
+  }
+  function changeDimension(key, value) {
+    setAdjust(current => {
+      const next = { ...current, [key]: value }
+      if (current.locked && image && Number(value) > 0) {
+        const ratio = current.ratio && cropRatios[current.ratio] ? cropRatios[current.ratio] : image.naturalWidth / image.naturalHeight
+        next[key === 'width' ? 'height' : 'width'] = String(Math.round(key === 'width' ? Number(value) / ratio : Number(value) * ratio))
+      }
+      return next
+    })
+  }
+  function changeTextStyle(key, value) {
+    const next = { ...textStyle, [key]: value }
+    if (key === 'bold') next.weight = value ? 700 : 400
+    if (key === 'weight') next.bold = Number(value) >= 600
+    if (key === 'fontSize') next.fontSize = Math.max(8, Math.min(400, Number(value) || 8))
+    if (key === 'lineSpacing') next.lineSpacing = Math.max(.5, Math.min(4, Number(value) || .5))
+    setTextStyle(next)
+    const canvas = canvasRef.current
+    const object = canvas?.getActiveObject()
+    if (object instanceof Textbox) { applyTextStyle(object, next); canvas.requestRenderAll() }
+  }
+  function addText() {
+    const canvas = canvasRef.current
+    if (canvas) setSelected(addTextBox(canvas, textStyle))
+  }
+  async function uploadFont(file) {
+    if (!file) return
+    setError('')
+    try {
+      const loaded = await loadLocalFont(file)
+      fontsRef.current.push(loaded)
+      setCustomFonts(current => [...current, loaded])
+      changeTextStyle('fontFamily', loaded.family)
+    } catch (cause) { setError(cause.message) }
+  }
+  function addElement(kind) {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const object = createVisualElement(kind, elementStyle, canvas)
+    canvas.add(object); canvas.setActiveObject(object); canvas.requestRenderAll(); setSelected(object)
+  }
+  function changeElementStyle(key, value) {
+    const next = { ...elementStyle, [key]: value }
+    setElementStyle(next)
+    const canvas = canvasRef.current
+    const object = canvas?.getActiveObject()
+    if (object?.visualKind) {
+      updateVisualElement(object, next)
+      if (key === 'text' && object.visualKind === 'Label') object.set('text', value)
+      if (key === 'emoji' && ['Emoji', 'Sticker'].includes(object.visualKind)) object.set('text', value)
+      canvas.requestRenderAll(); setSelected(object)
+    }
+  }
+  async function duplicateElement() {
+    const canvas = canvasRef.current
+    const object = canvas?.getActiveObject()
+    if (!object?.visualKind) return
+    const copy = await object.clone(['visualKind'])
+    copy.set({ left: object.left + 20, top: object.top + 20, visualKind: object.visualKind })
+    canvas.add(copy); canvas.setActiveObject(copy); canvas.requestRenderAll(); setSelected(copy)
+  }
+  function arrangeElements(action) {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const chosen = canvas.getActiveObjects().filter(object => object.visualKind)
+    const objects = chosen.length ? chosen : canvas.getObjects().filter(object => object.visualKind)
+    if (!objects.length) return
+    const bounds = object => object.getBoundingRect()
+    if (action === 'distribute-h' || action === 'distribute-v') {
+      if (objects.length < 3) return
+      const horizontal = action === 'distribute-h'
+      const sorted = [...objects].sort((a, b) => horizontal ? bounds(a).left - bounds(b).left : bounds(a).top - bounds(b).top)
+      const first = bounds(sorted[0]), last = bounds(sorted.at(-1))
+      const start = horizontal ? first.left + first.width / 2 : first.top + first.height / 2
+      const end = horizontal ? last.left + last.width / 2 : last.top + last.height / 2
+      sorted.slice(1, -1).forEach((object, index) => {
+        const box = bounds(object)
+        const center = start + (end - start) * (index + 1) / (sorted.length - 1)
+        object.set(horizontal ? { left: object.left + center - (box.left + box.width / 2) } : { top: object.top + center - (box.top + box.height / 2) })
+        object.setCoords()
+      })
+    } else {
+      objects.forEach(object => {
+        const box = bounds(object)
+        const target = action === 'left' ? { left: object.left - box.left } : action === 'center' ? { left: object.left + canvas.width / 2 - (box.left + box.width / 2) } : action === 'right' ? { left: object.left + canvas.width - (box.left + box.width) } : action === 'top' ? { top: object.top - box.top } : action === 'middle' ? { top: object.top + canvas.height / 2 - (box.top + box.height / 2) } : { top: object.top + canvas.height - (box.top + box.height) }
+        object.set(target); object.setCoords()
+      })
+    }
+    canvas.requestRenderAll()
+  }
+  async function downloadEdited() {
+    const canvas = canvasRef.current
+    if (!canvas || !file) return
+    canvas.discardActiveObject(); canvas.requestRenderAll()
+    const previousViewport = [...canvas.viewportTransform]
+    const previousSize = { width: canvas.width, height: canvas.height }
+    let blob
+    try {
+      canvas.setViewportTransform([1, 0, 0, 1, 0, 0])
+      canvas.setDimensions({ width: image.naturalWidth, height: image.naturalHeight })
+      blob = await (await fetch(canvas.toDataURL({ format: 'png' }))).blob()
+    } finally {
+      canvas.setDimensions(previousSize)
+      canvas.setViewportTransform(previousViewport)
+      canvas.requestRenderAll()
+    }
+    if (blob) downloadBlob(blob, file.name.replace(/\.[^.]+$/, '') + '-edited.png')
+  }
+  return <div onPaste={paste} className="space-y-4" aria-label="Screenshot editor workspace">
+    <nav aria-label="Screenshot editor actions" className="studio-card flex flex-wrap items-center gap-2 p-3">
+      <button type="button" className="studio-button inline-flex items-center gap-2" onClick={capture} disabled={busy}><Camera size={17} aria-hidden="true" />New screenshot</button>
+      <label className="studio-input inline-flex cursor-pointer items-center gap-2 text-sm"><ImagePlus size={17} aria-hidden="true" />{file ? 'Replace image' : 'Import image'}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" className="sr-only" onChange={event => { void importFile(event.target.files?.[0]); event.target.value = '' }} /></label>
+      <button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => setLeftOpen(!leftOpen)} aria-expanded={leftOpen}><PanelLeftClose size={17} aria-hidden="true" />Tools</button>
+      <button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => setRightOpen(!rightOpen)} aria-expanded={rightOpen}><PanelRightClose size={17} aria-hidden="true" />Properties</button>
+      {file && <button type="button" className="studio-input ml-auto inline-flex items-center gap-2 text-sm" onClick={downloadEdited}><Download size={17} aria-hidden="true" />Download edited PNG</button>}
+    </nav>
+    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,15rem)]">
+      {leftOpen && <nav aria-label="Editor tools" className="studio-card flex gap-2 overflow-x-auto p-3 lg:flex-col">{tabs.map(item => <button key={item.name} type="button" aria-current={tab === item.name ? 'page' : undefined} onClick={() => setTab(item.name)} className={`shrink-0 rounded-xl px-4 py-3 text-left text-sm font-medium transition-colors ${tab === item.name ? 'bg-indigo-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}>{item.name}</button>)}</nav>}
+      <div className="studio-card min-w-0 space-y-4 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-display text-lg font-semibold">{active.name}</h2><p className="text-sm text-slate-500 dark:text-slate-300">{active.description}</p></div>{file && <span className="text-xs text-slate-500">{image.naturalWidth} × {image.naturalHeight}px</span>}</div>
+        {active.path && <Link to={active.path} className="studio-button inline-flex">Open {active.name} tool</Link>}
+        {file && tab === 'Adjust' && <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <label className="text-sm">Crop ratio<select className="studio-input ml-2" value={adjust.ratio} onChange={e => setAdjust({ ...adjust, ratio: e.target.value })}><option value="">None</option>{Object.keys(cropRatios).map(value => <option key={value}>{value}</option>)}</select></label>
+          <label className="text-sm">Crop shape<select className="studio-input ml-2" value={adjust.shape} onChange={e => setAdjust({ ...adjust, shape: e.target.value })}>{['Rectangle', 'Rounded', 'Circle', 'Heart', 'Hexagon'].map(value => <option key={value}>{value}</option>)}</select></label>
+          <label className="text-sm">Width<input className="studio-input ml-2 w-24" type="number" min="1" value={adjust.width} onChange={e => changeDimension('width', e.target.value)} /></label>
+          <label className="text-sm">Height<input className="studio-input ml-2 w-24" type="number" min="1" value={adjust.height} onChange={e => changeDimension('height', e.target.value)} /></label>
+          <label className="text-sm"><input type="checkbox" checked={adjust.locked} onChange={e => setAdjust({ ...adjust, locked: e.target.checked })} /> Lock ratio</label>
+          <label className="text-sm">Rotate degrees<input className="studio-input ml-2 w-24" type="number" step=".1" value={adjust.rotation} onChange={e => setAdjust({ ...adjust, rotation: e.target.value })} /></label>
+          <label className="text-sm"><input type="checkbox" checked={adjust.flipX} onChange={e => setAdjust({ ...adjust, flipX: e.target.checked })} /> Flip horizontally</label>
+          <label className="text-sm"><input type="checkbox" checked={adjust.flipY} onChange={e => setAdjust({ ...adjust, flipY: e.target.checked })} /> Flip vertically</label>
+          <button type="button" className="studio-button" onClick={applyAdjust} disabled={busy}>Apply adjustments</button>
+          <button type="button" className="studio-input" onClick={() => { if (original) void importFile(original, true); setAdjust({ ratio: '', shape: 'Rectangle', width: '', height: '', locked: false, rotation: '0', flipX: false, flipY: false }) }}>Reset to original</button>
+          {adjustPreview && <div className="basis-full"><p className="mb-2 text-xs text-slate-500">Live adjustment preview</p><img src={adjustPreview} alt="Preview of crop and rotation settings" className="max-h-56 max-w-full rounded-lg border border-slate-300 object-contain dark:border-slate-600" /></div>}
+        </div>}
+        {file && tab === 'Draw' && <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <label className="text-sm">Tool<select className="studio-input ml-2" value={annotation.tool} onChange={e => setAnnotation({ ...annotation, tool: e.target.value })}>{['Select', 'Pen', 'Pencil', 'Highlighter', 'Marker', 'Line', 'Arrow', 'Double arrow', 'Dashed line', 'Dotted line'].map(value => <option key={value}>{value}</option>)}</select></label>
+          <label className="text-sm">Color<input className="ml-2" type="color" value={annotation.color} onChange={e => setAnnotation({ ...annotation, color: e.target.value })} /></label>
+          <label className="text-sm">Stroke width<input className="studio-input ml-2 w-20" type="number" min="1" max="60" value={annotation.width} onChange={e => setAnnotation({ ...annotation, width: Number(e.target.value) })} /></label>
+          <label className="text-sm">Opacity<input className="ml-2" type="range" min="10" max="100" value={annotation.opacity} onChange={e => setAnnotation({ ...annotation, opacity: Number(e.target.value) })} /></label>
+        </div>}
+        {file && tab === 'Shapes' && <section aria-label="Visual elements" className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <div className="flex flex-wrap gap-2">{['Rectangle', 'Rounded rectangle', 'Circle', 'Ellipse', 'Triangle', 'Polygon', 'Speech bubble', 'Callout box', 'Label', 'Checkmark', 'Cross', 'Warning', 'Emoji', 'Sticker'].map(kind => <button key={kind} type="button" className="studio-input text-sm" onClick={() => addElement(kind)}>Add {kind.toLowerCase()}</button>)}</div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-sm">Fill <input type="color" value={elementStyle.fill} onChange={e => changeElementStyle('fill', e.target.value)} /></label>
+            <label className="text-sm">Border <input type="color" value={elementStyle.border} onChange={e => changeElementStyle('border', e.target.value)} /></label>
+            <label className="text-sm">Border width <input type="number" min="0" max="30" className="studio-input w-16" value={elementStyle.borderWidth} onChange={e => changeElementStyle('borderWidth', Number(e.target.value))} /></label>
+            <label className="text-sm">Opacity <input type="range" min="10" max="100" value={elementStyle.opacity} onChange={e => changeElementStyle('opacity', Number(e.target.value))} /></label>
+            <label className="text-sm"><input type="checkbox" checked={elementStyle.shadow} onChange={e => changeElementStyle('shadow', e.target.checked)} /> Shadow</label>
+            <label className="text-sm">Label text <input className="studio-input w-28" value={elementStyle.text} maxLength="80" onChange={e => changeElementStyle('text', e.target.value)} /></label>
+            <label className="text-sm">Emoji or sticker <input className="studio-input w-20" value={elementStyle.emoji} maxLength="8" onChange={e => changeElementStyle('emoji', e.target.value)} /></label>
+          </div>
+          <div className="flex flex-wrap gap-2"><button type="button" className="studio-input text-sm" onClick={duplicateElement} disabled={!selected?.visualKind}>Duplicate selected</button>{[['left', 'Align left'], ['center', 'Align center'], ['right', 'Align right'], ['top', 'Align top'], ['middle', 'Align middle'], ['bottom', 'Align bottom'], ['distribute-h', 'Distribute horizontally'], ['distribute-v', 'Distribute vertically']].map(([action, label]) => <button key={action} type="button" className="studio-input text-sm" onClick={() => arrangeElements(action)}>{label}</button>)}</div>
+          <p className="text-xs text-slate-500">Select an element to change its style. Drag or use arrow keys to reposition; use canvas handles to resize and rotate.</p>
+        </section>}
+        {file && tab === 'Text' && <ScreenshotTextPanel style={textStyle} onChange={changeTextStyle} onAdd={addText} onFontUpload={uploadFont} customFonts={customFonts} selectedText={selected instanceof Textbox} />}
+        <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] p-4 dark:bg-[repeating-conic-gradient(#334155_0%_25%,#0f172a_0%_50%)]"
+          onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void importFile(event.dataTransfer.files?.[0]) }}>
+          {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} cropMode={selecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}
+        </div>
+        {file && <div className="flex flex-wrap gap-2"><button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(!selecting); setRegion(null) }}><Crop size={16} aria-hidden="true" />{selecting ? 'Cancel region' : 'Select region'}</button>{region?.width > 0 && region?.height > 0 && <button type="button" className="studio-button" onClick={applyCrop} disabled={busy}>Crop to region</button>}<button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(false); setRegion(null) }}><RotateCcw size={16} aria-hidden="true" />Clear selection</button></div>}
+      </div>
+      {rightOpen && <aside aria-label="Image properties" className="studio-card space-y-4 p-4"><h2 className="font-display text-lg font-semibold">Properties</h2>{file ? <dl className="space-y-3 break-all text-sm"><div><dt className="text-slate-500">Name</dt><dd>{file.name}</dd></div><div><dt className="text-slate-500">Dimensions</dt><dd>{image.naturalWidth} × {image.naturalHeight} pixels</dd></div><div><dt className="text-slate-500">Format</dt><dd>{file.type || 'Unknown'}</dd></div><div><dt className="text-slate-500">Size</dt><dd>{formatBytes(file.size)}</dd></div></dl> : <p className="text-sm text-slate-500">Image details appear after import.</p>}{selected && <p className="text-sm">Selected object · drag to move, use handles to resize or rotate, arrow keys to nudge, Delete to remove.</p>}<p className="text-xs text-slate-500">Capture is requested only when you choose New screenshot. The browser lets you choose a screen, window, or tab.</p></aside>}
+    </div>
+    {busy && <p role="status" className="text-sm">Preparing screenshot…</p>}
+    {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950 dark:text-rose-200">{error}</p>}
+  </div>
+}

@@ -1,4 +1,4 @@
-import { Crop, FileImage, FileStack, FileText, Image, Layers, Maximize2, RotateCw, Paintbrush, ScanFace, Stamp, ContactRound, FileSearch, LayoutGrid, ScanText, Files } from 'lucide-react'
+import { Crop, FileImage, FileStack, FileText, Image, Layers, Maximize2, RotateCw, Paintbrush, ScanFace, Stamp, ContactRound, FileSearch, LayoutGrid, ScanText, Files, Monitor } from 'lucide-react'
 
 export const toolGroups = ['Image essentials', 'Creative tools', 'Documents']
 
@@ -12,6 +12,7 @@ export const tools = [
   { name: 'Passport Photo Maker', path: '/passport-photo', description: 'Prepare photos and printable sheets to your application requirements.', group: 'Creative tools', icon: ContactRound, available: true },
   { name: 'Background Remover', path: '/background-remover', description: 'Remove or replace the background in portraits on your device.', group: 'Creative tools', icon: ScanFace, available: true },
   { name: 'Photo Editor', path: '/photo-editor', description: 'Fine-tune photos with non-destructive adjustments and presets.', group: 'Creative tools', icon: Paintbrush, available: true },
+  { name: 'Screenshot Editor', path: '/screenshot-editor', description: 'Capture a screen, window, or tab, import images, and crop a selected region.', group: 'Creative tools', icon: Monitor, available: true },
   { name: 'Collage & Merge', path: '/collage', description: 'Arrange images in strips, grids, or custom layouts.', group: 'Creative tools', icon: LayoutGrid, available: true },
   { name: 'Watermark', path: '/watermark', description: 'Add text or logo marks to one image or a batch.', group: 'Creative tools', icon: Stamp, available: true },
   { name: 'OCR Image to Text', path: '/ocr', description: 'Extract editable printed text from an image on your device.', group: 'Documents', icon: ScanText, available: true },
@@ -31,6 +32,7 @@ export const toolSearchTerms = {
   '/passport-photo': 'id visa headshot portrait',
   '/background-remover': 'remove background cutout transparent erase backdrop',
   '/photo-editor': 'edit adjust brightness contrast color',
+  '/screenshot-editor': 'capture screen window tab screenshot paste import region',
   '/collage': 'combine merge layout grid',
   '/watermark': 'logo copyright stamp overlay',
   '/ocr': 'read scan recognize text optical character recognition hindi odia',
@@ -50,6 +52,7 @@ export const toolExamples = {
   '/passport-photo': 'Example: arrange portraits on a printable sheet.',
   '/background-remover': 'Example: create a transparent portrait cutout.',
   '/photo-editor': 'Example: adjust brightness before exporting.',
+  '/screenshot-editor': 'Example: capture a browser tab and crop the useful area.',
   '/collage': 'Example: combine several images in a grid.',
   '/watermark': 'Example: add your logo to a photo.',
   '/ocr': 'Example: copy printed text from a photo.',
