@@ -326,7 +326,7 @@ export default function ScreenshotEditorPage() {
     const timer = window.setTimeout(async () => {
       let canvas
       try {
-        canvas = renderAssistantPreview(image, suggestion, ocrLines)
+        canvas = renderAssistantPreview(image, suggestion, ocrLines, { effects })
         const blob = await encodeCleanPng(canvas)
         if (cancelled) return
         previewUrl = URL.createObjectURL(blob); setAssistantPreview(previewUrl)
@@ -334,7 +334,7 @@ export default function ScreenshotEditorPage() {
       finally { if (canvas) canvas.width = canvas.height = 0 }
     }, 100)
     return () => { cancelled = true; window.clearTimeout(timer); if (previewUrl) URL.revokeObjectURL(previewUrl); setAssistantPreview('') }
-  }, [image, assistantSuggestions, assistantSelected, ocrLines, tab])
+  }, [image, assistantSuggestions, assistantSelected, ocrLines, effects, tab])
 
   async function importFile(nextFile, preserveOriginal = false) {
     if (!nextFile) return

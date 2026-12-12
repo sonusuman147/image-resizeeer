@@ -59,12 +59,12 @@ export function analyzeScreenshotImage(image, lines = []) {
   return suggestions
 }
 
-export function renderAssistantPreview(image, suggestion, lines = []) {
+export function renderAssistantPreview(image, suggestion, lines = [], current = {}) {
   const scale = Math.min(1, 620 / Math.max(image.naturalWidth, image.naturalHeight))
   const source = document.createElement('canvas'); source.width = Math.max(1, Math.round(image.naturalWidth * scale)); source.height = Math.max(1, Math.round(image.naturalHeight * scale))
   const ctx = source.getContext('2d'); ctx.drawImage(image, 0, 0, source.width, source.height)
   let output = source
-  if (suggestion.type === 'effects') output = renderScreenshotEffects(source, { ...effectDefaults, ...suggestion.values })
+  if (suggestion.type === 'effects') output = renderScreenshotEffects(source, { ...effectDefaults, ...current.effects, ...suggestion.values })
   else if (suggestion.type === 'layout') output = renderBeautified(source, beautifyPresets[suggestion.preset], null, 800)
   else if (suggestion.type === 'background') output = renderBeautified(source, { ...beautifyDefaults, color: suggestion.color }, null, 800)
   else if (suggestion.region && (suggestion.type === 'crop' || suggestion.type === 'visual')) {
