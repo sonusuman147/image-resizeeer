@@ -6,13 +6,16 @@ import { downloadBlob, formatBytes, loadImage } from '../utils/resizeImage'
 import ScreenshotCanvas from '../components/ScreenshotCanvas'
 import { cropRatios, transformScreenshot } from '../utils/screenshotAdjust'
 import { createVisualElement, updateVisualElement } from '../utils/screenshotElements'
+import ScreenshotTextPanel from '../components/ScreenshotTextPanel'
+import { addTextBox, applyTextStyle, initialTextStyle, loadLocalFont, textStyleFromObject } from '../utils/screenshotText'
+import { Textbox } from 'fabric'
 
 const tabs = [
   { name: 'Capture', description: 'Import an image, paste it, or choose a screen, window, or tab to capture.' },
   { name: 'Adjust', path: '/photo-editor', description: 'Open brightness, contrast, and color controls.' },
   { name: 'Draw', path: '/watermark', description: 'Add a text or logo mark to your screenshot.' },
   { name: 'Shapes', description: 'Add and arrange editable shapes, callouts, labels, and stickers.' },
-  { name: 'Text', path: '/watermark', description: 'Place text over an image.' },
+  { name: 'Text', description: 'Add editable text with typography, outlines, and local fonts.' },
   { name: 'Removal', path: '/background-remover', description: 'Use a manual mask or remove a portrait background.' },
   { name: 'Effects', path: '/photo-editor', description: 'Apply photo adjustments and presets.' },
   { name: 'AI', path: '/background-remover', description: 'Open on-device portrait segmentation.' },
@@ -37,13 +40,17 @@ export default function ScreenshotEditorPage() {
   const [annotation, setAnnotation] = useState({ tool: 'Select', color: '#4f46e5', width: 4, opacity: 100 })
   const [adjustPreview, setAdjustPreview] = useState('')
   const [elementStyle, setElementStyle] = useState({ fill: '#6366f1', border: '#312e81', borderWidth: 2, opacity: 100, shadow: false, text: 'Label', emoji: '⭐' })
+  const [textStyle, setTextStyle] = useState(initialTextStyle)
+  const [customFonts, setCustomFonts] = useState([])
+  const fontsRef = useRef([])
   const source = useRef(null)
   const request = useRef(0)
   const canvasRef = useRef(null)
   const onCanvasReady = useCallback(canvas => { canvasRef.current = canvas }, [])
-  const onSelection = useCallback(object => setSelected(object), [])
+  const onSelection = useCallback(object => { setSelected(object); if (object instanceof Textbox) setTextStyle(textStyleFromObject(object)) }, [])
   const onCropRegion = useCallback(value => setRegion(value), [])
   useEffect(() => () => { request.current++; if (source.current) URL.revokeObjectURL(source.current) }, [])
+  useEffect(() => () => { fontsRef.current.forEach(({ face, url }) => { document.fonts.delete(face); URL.revokeObjectURL(url) }) }, [])
   useEffect(() => {
     if (!file || tab !== 'Adjust') return
     let cancelled = false
@@ -110,6 +117,31 @@ export default function ScreenshotEditorPage() {
       }
       return next
     })
+  }
+  function changeTextStyle(key, value) {
+    const next = { ...textStyle, [key]: value }
+    if (key === 'bold') next.weight = value ? 700 : 400
+    if (key === 'weight') next.bold = Number(value) >= 600
+    if (key === 'fontSize') next.fontSize = Math.max(8, Math.min(400, Number(value) || 8))
+    if (key === 'lineSpacing') next.lineSpacing = Math.max(.5, Math.min(4, Number(value) || .5))
+    setTextStyle(next)
+    const canvas = canvasRef.current
+    const object = canvas?.getActiveObject()
+    if (object instanceof Textbox) { applyTextStyle(object, next); canvas.requestRenderAll() }
+  }
+  function addText() {
+    const canvas = canvasRef.current
+    if (canvas) setSelected(addTextBox(canvas, textStyle))
+  }
+  async function uploadFont(file) {
+    if (!file) return
+    setError('')
+    try {
+      const loaded = await loadLocalFont(file)
+      fontsRef.current.push(loaded)
+      setCustomFonts(current => [...current, loaded])
+      changeTextStyle('fontFamily', loaded.family)
+    } catch (cause) { setError(cause.message) }
   }
   function addElement(kind) {
     const canvas = canvasRef.current
@@ -230,6 +262,7 @@ export default function ScreenshotEditorPage() {
           <div className="flex flex-wrap gap-2"><button type="button" className="studio-input text-sm" onClick={duplicateElement} disabled={!selected?.visualKind}>Duplicate selected</button>{[['left', 'Align left'], ['center', 'Align center'], ['right', 'Align right'], ['top', 'Align top'], ['middle', 'Align middle'], ['bottom', 'Align bottom'], ['distribute-h', 'Distribute horizontally'], ['distribute-v', 'Distribute vertically']].map(([action, label]) => <button key={action} type="button" className="studio-input text-sm" onClick={() => arrangeElements(action)}>{label}</button>)}</div>
           <p className="text-xs text-slate-500">Select an element to change its style. Drag or use arrow keys to reposition; use canvas handles to resize and rotate.</p>
         </section>}
+        {file && tab === 'Text' && <ScreenshotTextPanel style={textStyle} onChange={changeTextStyle} onAdd={addText} onFontUpload={uploadFont} customFonts={customFonts} selectedText={selected instanceof Textbox} />}
         <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] p-4 dark:bg-[repeating-conic-gradient(#334155_0%_25%,#0f172a_0%_50%)]"
           onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void importFile(event.dataTransfer.files?.[0]) }}>
           {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} cropMode={selecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}

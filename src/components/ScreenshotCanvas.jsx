@@ -27,6 +27,8 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, cropMode
     canvas.on('selection:created', event => onSelection(event.selected?.[0] || null))
     canvas.on('selection:updated', event => onSelection(event.selected?.[0] || null))
     canvas.on('selection:cleared', () => onSelection(null))
+    canvas.on('text:changed', event => onSelection(event.target))
+    canvas.on('object:modified', event => onSelection(event.target))
     canvas.on('object:moving', event => {
       const object = event.target
       if (!object || object === background) return
