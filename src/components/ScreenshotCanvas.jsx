@@ -51,7 +51,7 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
       if (event.key === 'Delete' || event.key === 'Backspace') { if (selected.layerRole) return; canvas.remove(...canvas.getActiveObjects().filter(object => !object.layerRole)); canvas.discardActiveObject(); canvas.requestRenderAll(); onSelection(null); return }
       const movement = event.shiftKey ? 10 : 1
       const delta = { ArrowLeft: [-movement, 0], ArrowRight: [movement, 0], ArrowUp: [0, -movement], ArrowDown: [0, movement] }[event.key]
-      if (delta) { event.preventDefault(); selected.set({ left: selected.left + delta[0], top: selected.top + delta[1] }); selected.setCoords(); canvas.requestRenderAll() }
+      if (delta) { event.preventDefault(); selected.set({ left: selected.left + delta[0], top: selected.top + delta[1] }); selected.setCoords(); canvas.requestRenderAll(); onCanvasChange() }
     }
     window.addEventListener('keydown', keydown)
     return () => { window.removeEventListener('keydown', keydown); onReady(null); instance.current = null; canvas.dispose() }

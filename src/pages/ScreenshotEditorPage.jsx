@@ -21,6 +21,11 @@ import ScreenshotOcrEditPanel from '../components/ScreenshotOcrEditPanel'
 import ScreenshotAiPanel from '../components/ScreenshotAiPanel'
 import ScreenshotEffectsPanel from '../components/ScreenshotEffectsPanel'
 import ScreenshotBeautifierPanel from '../components/ScreenshotBeautifierPanel'
+import ScreenshotHistoryPanel from '../components/ScreenshotHistoryPanel'
+import ScreenshotExportPanel from '../components/ScreenshotExportPanel'
+import { captureCanvas, restoreCanvas, makeProject, projectToBlob, projectFromFile, listProjects, saveProject, deleteProject, clearProjects } from '../utils/screenshotProject'
+import { renderScreenshotExport, encodeScreenshotExport } from '../utils/screenshotExport'
+import { safeFilename } from '../utils/safeFile'
 import { effectDefaults, hasEffects, renderScreenshotEffects } from '../utils/screenshotEffects'
 import { beautifyDefaults, renderBeautified } from '../utils/screenshotBeautify'
 
@@ -53,6 +58,8 @@ const tabs = [
   { name: 'Removal', description: 'Redact selected screenshot regions locally.' },
   { name: 'Effects', description: 'Apply non-destructive filters to the full screenshot or a selected region.' },
   { name: 'Beautify', description: 'Present your screenshot on a polished background or device frame.' },
+  { name: 'History', description: 'Review edits and manage projects stored only with your permission.' },
+  { name: 'Export', description: 'Prepare and download your finished screenshot.' },
   { name: 'AI', description: 'Remove a person background locally or refine a manual mask.' },
   { name: 'Layers', description: 'Organize, group, and protect screenshot editing objects.' },
   { name: 'OCR', description: 'Recognize screenshot text on your device.' },
@@ -103,6 +110,22 @@ export default function ScreenshotEditorPage() {
   const [aiBusy, setAiBusy] = useState(false)
   const [aiProgress, setAiProgress] = useState(null)
   const [aiPreview, setAiPreview] = useState('')
+  const [history, setHistory] = useState({ entries: [], index: -1 })
+  const [autosave, setAutosave] = useState(false)
+  const [projects, setProjects] = useState([])
+  const [projectId, setProjectId] = useState(null)
+  const [dirty, setDirty] = useState(false)
+  const [exportSettings, setExportSettings] = useState({ format: 'png', filename: 'screenshot', scale: 1, quality: 90, beautify: false, transparent: false, privacySafe: false, region: false })
+  const [exportPreview, setExportPreview] = useState('')
+  const [exportActual, setExportActual] = useState(null)
+  const [exportProgress, setExportProgress] = useState('')
+  const [exportEstimate, setExportEstimate] = useState(null)
+  const historyRef = useRef({ entries: [], index: -1 })
+  const restoring = useRef(false)
+  const pendingProject = useRef(null)
+  const autosaveTimer = useRef(null)
+  const preparedExport = useRef(null)
+  const exportUrl = useRef(null)
   const [effects, setEffects] = useState(effectDefaults)
   const [effectRegion, setEffectRegion] = useState(null)
   const [effectSelecting, setEffectSelecting] = useState(false)
@@ -123,6 +146,25 @@ export default function ScreenshotEditorPage() {
   const source = useRef(null)
   const request = useRef(0)
   const canvasRef = useRef(null)
+  const historyTimer = useRef(null)
+  const settingsRef = useRef(null)
+  settingsRef.current = { effects, effectRegion, redactionZones, privacySafe, beautify, adjust, maskOptions }
+  const recordHistory = useCallback((label = 'Edit') => {
+    if (restoring.current || !canvasRef.current) return
+    const snapshot = { canvas: captureCanvas(canvasRef.current), settings: settingsRef.current }
+    const serialized = JSON.stringify(snapshot)
+    if (serialized.length > 2_000_000) return
+    const current = historyRef.current
+    if (current.entries[current.index]?.serialized === serialized) return
+    let entries = [...current.entries.slice(0, current.index + 1), { id: crypto.randomUUID(), label, serialized }]
+    while (entries.length > 20 || entries.reduce((sum, entry) => sum + entry.serialized.length, 0) > 12_000_000) entries.shift()
+    historyRef.current = { entries, index: entries.length - 1 }
+    setHistory(historyRef.current); setDirty(true)
+  }, [])
+  const scheduleHistory = useCallback((label = 'Canvas edit') => {
+    window.clearTimeout(historyTimer.current)
+    historyTimer.current = window.setTimeout(() => recordHistory(label), 240)
+  }, [recordHistory])
   const onLayersChange = useCallback(canvas => {
     if (!canvas) { setLayers([]); return }
     const objects = canvas.getObjects()
@@ -131,9 +173,24 @@ export default function ScreenshotEditorPage() {
       if (!object.layerName) object.layerName = object.layerRole ? 'Original screenshot' : object.visualKind || object.type || 'Object'
     })
     setLayers([...objects].reverse().map(object => ({ object, id: object.layerId, name: object.layerName, base: !!object.layerRole })))
-  }, [])
-  const onCanvasReady = useCallback(canvas => { canvasRef.current = canvas; onLayersChange(canvas) }, [onLayersChange])
-  const onCanvasChange = useCallback(() => setPreviewVersion(value => value + 1), [])
+    if (objects.some(object => !object.layerRole)) scheduleHistory('Layer change')
+  }, [scheduleHistory])
+  const onCanvasReady = useCallback(canvas => {
+    canvasRef.current = canvas; onLayersChange(canvas)
+    if (!canvas) return
+    const pending = pendingProject.current
+    if (pending) {
+      window.setTimeout(() => {
+        if (canvasRef.current !== canvas || pendingProject.current !== pending) return
+        pendingProject.current = null; restoring.current = true
+        restoreCanvas(canvas, pending.canvas, source.current).then(() => {
+          onLayersChange(canvas); setPreviewVersion(value => value + 1)
+          historyRef.current = { entries: [], index: -1 }; setHistory(historyRef.current)
+        }).catch(cause => setError(`Project could not reopen. ${cause.message}`)).finally(() => { restoring.current = false; recordHistory('Opened project'); setDirty(false) })
+      }, 0)
+    } else { historyRef.current = { entries: [], index: -1 }; setHistory(historyRef.current); recordHistory('Original') ; setDirty(false) }
+  }, [onLayersChange, recordHistory])
+  const onCanvasChange = useCallback(() => { setPreviewVersion(value => value + 1); scheduleHistory('Canvas edit') }, [scheduleHistory])
   const onSelection = useCallback(object => {
     setSelected(object)
     setSelectedIds(canvasRef.current?.getActiveObjects().map(item => item.layerId) || [])
@@ -144,6 +201,33 @@ export default function ScreenshotEditorPage() {
   useEffect(() => () => { request.current++; if (source.current) URL.revokeObjectURL(source.current) }, [])
   useEffect(() => () => { ocrRequest.current++; ocrWorker.current?.terminate(); aiRequest.current++; aiAbort.current?.abort() }, [])
   useEffect(() => () => { fontsRef.current.forEach(({ face, url }) => { document.fonts.delete(face); URL.revokeObjectURL(url) }) }, [])
+  useEffect(() => { if (file && canvasRef.current) scheduleHistory('Settings change') }, [effects, effectRegion, redactionZones, privacySafe, beautify, adjust, maskOptions, file, scheduleHistory])
+  useEffect(() => {
+    preparedExport.current = null; setExportActual(null)
+    if (exportUrl.current) URL.revokeObjectURL(exportUrl.current)
+    exportUrl.current = null; setExportPreview('')
+  }, [image, previewVersion, effects, effectRegion, redactionZones, beautify, mask, region, backgroundImage])
+  useEffect(() => {
+    if (!image) { setExportEstimate(null); return }
+    const area = exportSettings.region && region ? region.width * region.height : image.naturalWidth * image.naturalHeight
+    setExportEstimate(formatBytes(Math.max(1, Math.round(area * exportSettings.scale ** 2 * (exportSettings.format === 'png' ? 1.5 : .45)))))
+  }, [image, exportSettings, region])
+  useEffect(() => {
+    const warn = event => { if (!dirty) return; event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+  useEffect(() => { listProjects().then(setProjects).catch(() => {}) }, [])
+  useEffect(() => () => { window.clearTimeout(historyTimer.current); window.clearTimeout(autosaveTimer.current); if (exportUrl.current) URL.revokeObjectURL(exportUrl.current) }, [])
+  useEffect(() => {
+    if (!autosave || !projectId || !dirty || !file || !canvasRef.current) return
+    window.clearTimeout(autosaveTimer.current)
+    autosaveTimer.current = window.setTimeout(async () => {
+      try { await saveProject(makeProject({ file, canvas: canvasRef.current, settings: { ...settingsRef.current, mask } }), projectId); setProjects(await listProjects()); setDirty(false) }
+      catch (cause) { setError(`Autosave failed. ${cause.message}`) }
+    }, 1500)
+    return () => window.clearTimeout(autosaveTimer.current)
+  }, [autosave, projectId, dirty, history, file, mask])
   useEffect(() => {
     if (!file || tab !== 'Adjust') return
     let cancelled = false
@@ -234,7 +318,7 @@ export default function ScreenshotEditorPage() {
       setFile(nextFile); setImage(loaded.img); setUrl(loaded.url); setRegion(null); setSelecting(false); setEffectRegion(null); setEffectSelecting(false); setEffects(effectDefaults); setSelected(null); setSelectedIds([])
       setRedactionZones([]); setRedactionDrawing(false); setOcrLines([]); setSelectedOcrId(null); setOcrProgress(''); setOcrBusy(false)
       setOcrEdit(null); setSampleTarget(''); setMask(null); setMaskHistory([]); setMaskPainting(false); setAiBusy(false); setAiProgress(null)
-      if (!preserveOriginal) setOriginal(nextFile)
+      if (!preserveOriginal) { setOriginal(nextFile); setProjectId(null); setAutosave(false); setExportSettings(current => ({ ...current, filename: nextFile.name.replace(/\.[^.]+$/, '') })) }
     } catch (cause) { if (id === request.current) setError(cause.message) }
     finally { if (id === request.current) setBusy(false) }
   }
@@ -374,7 +458,7 @@ export default function ScreenshotEditorPage() {
     setTextStyle(next)
     const canvas = canvasRef.current
     const object = canvas?.getActiveObject()
-    if (object instanceof Textbox) { applyTextStyle(object, next); canvas.requestRenderAll() }
+    if (object instanceof Textbox) { applyTextStyle(object, next); canvas.requestRenderAll(); scheduleHistory('Text style') }
   }
   function addText() {
     const canvas = canvasRef.current
@@ -405,7 +489,7 @@ export default function ScreenshotEditorPage() {
       updateVisualElement(object, next)
       if (key === 'text' && object.visualKind === 'Label') object.set('text', value)
       if (key === 'emoji' && ['Emoji', 'Sticker'].includes(object.visualKind)) object.set('text', value)
-      canvas.requestRenderAll(); setSelected(object)
+      canvas.requestRenderAll(); setSelected(object); scheduleHistory('Element style')
     }
   }
   async function duplicateElement() {
@@ -444,6 +528,7 @@ export default function ScreenshotEditorPage() {
       })
     }
     canvas.requestRenderAll()
+    scheduleHistory('Arrange elements')
   }
   async function chooseBeautifyBackground(nextFile) {
     if (!nextFile) return
@@ -466,6 +551,94 @@ export default function ScreenshotEditorPage() {
     const next = { ...savedPresets }; delete next[name]
     localStorage.setItem('pixelFitBeautifyPresets', JSON.stringify(next)); setSavedPresets(next)
   }
+  async function jumpHistory(index) {
+    const entry = historyRef.current.entries[index]
+    if (!entry || !canvasRef.current || !source.current) return
+    window.clearTimeout(historyTimer.current); restoring.current = true; setBusy(true)
+    try {
+      const snapshot = JSON.parse(entry.serialized)
+      await restoreCanvas(canvasRef.current, snapshot.canvas, source.current)
+      const settings = snapshot.settings
+      setEffects(settings.effects); setEffectRegion(settings.effectRegion); setRedactionZones(settings.redactionZones)
+      setPrivacySafe(settings.privacySafe); setBeautify(settings.beautify); setAdjust(settings.adjust); setMaskOptions(settings.maskOptions)
+      historyRef.current = { ...historyRef.current, index }; setHistory(historyRef.current)
+      onLayersChange(canvasRef.current); setPreviewVersion(value => value + 1); setDirty(true)
+    } catch (cause) { setError(`Could not restore this edit. ${cause.message}`) }
+    finally { restoring.current = false; setBusy(false) }
+  }
+  async function saveCurrentProject() {
+    if (!file || !canvasRef.current) return
+    setBusy(true); setError('')
+    try { const id = await saveProject(makeProject({ file, canvas: canvasRef.current, settings: { ...settingsRef.current, mask } }), projectId || undefined); setProjectId(id); setProjects(await listProjects()); setDirty(false) }
+    catch (cause) { setError(`Project could not be saved. ${cause.message}`) }
+    finally { setBusy(false) }
+  }
+  async function downloadProject() {
+    if (!file || !canvasRef.current) return
+    setBusy(true); setError('')
+    try { downloadBlob(await projectToBlob(makeProject({ file, canvas: canvasRef.current, settings: { ...settingsRef.current, mask } })), safeFilename(file.name.replace(/\.[^.]+$/, ''), 'screenshot') + '.pixelproj'); setDirty(false) }
+    catch (cause) { setError(`Project file could not be created. ${cause.message}`) }
+    finally { setBusy(false) }
+  }
+  async function openProject(project) {
+    try {
+      const next = project.file?.blob ? project : await projectFromFile(project)
+      pendingProject.current = next
+      await importFile(next.file.blob)
+      setEffects(next.settings.effects || effectDefaults); setEffectRegion(next.settings.effectRegion || null); setRedactionZones(next.settings.redactionZones || [])
+      setPrivacySafe(!!next.settings.privacySafe); setBeautify(next.settings.beautify || beautifyDefaults); setAdjust(next.settings.adjust || adjust)
+      if (next.settings.mask) setMask({ ...next.settings.mask, values: new Float32Array(Object.values(next.settings.mask.values)) })
+      setProjectId(next.id || null); setDirty(false); setTab('History')
+    } catch (cause) { pendingProject.current = null; restoring.current = false; setError(`Project could not open. ${cause.message}`) }
+  }
+  async function removeProject(id) {
+    try { await deleteProject(id); setProjects(await listProjects()); if (projectId === id) { setProjectId(null); setAutosave(false) } }
+    catch (cause) { setError(`Project could not be deleted. ${cause.message}`) }
+  }
+  async function removeAllProjects() {
+    try { await clearProjects(); setProjects([]); setProjectId(null); setAutosave(false) }
+    catch (cause) { setError(`Projects could not be cleared. ${cause.message}`) }
+  }
+  function changeExportSettings(next) { setExportSettings(next); preparedExport.current = null; setExportActual(null); setExportProgress(''); if (exportUrl.current) URL.revokeObjectURL(exportUrl.current); exportUrl.current = null; setExportPreview('') }
+  async function prepareExport() {
+    if (!file || !canvasRef.current) return
+    setBusy(true); setError(''); setExportProgress('Rendering final canvas…')
+    let output
+    try {
+      output = renderScreenshotExport({ canvas: canvasRef.current, image, mask, maskOptions, effects, effectRegion, redactionZones, beautify, backgroundImage, settings: exportSettings, region })
+      setExportProgress('Encoding file…')
+      const blob = await encodeScreenshotExport(output, exportSettings)
+      preparedExport.current = blob
+      setExportActual(formatBytes(blob.size))
+      setExportEstimate(formatBytes(Math.round(output.width * output.height * (exportSettings.format === 'png' ? 1.5 : .45))))
+      if (exportUrl.current) URL.revokeObjectURL(exportUrl.current)
+      const previewBlob = await new Promise(resolve => output.toBlob(resolve, 'image/png'))
+      exportUrl.current = URL.createObjectURL(previewBlob); setExportPreview(exportUrl.current)
+      setExportProgress('Ready to download, copy, or share.')
+    } catch (cause) { setError(`Export failed. ${cause.message}`); setExportProgress('') }
+    finally { if (output) output.width = output.height = 0; setBusy(false) }
+  }
+  function exportName() { return safeFilename(exportSettings.filename || 'screenshot', 'screenshot').replace(/\.[^.]+$/, '') + '.' + (exportSettings.format === 'jpeg' ? 'jpg' : exportSettings.format) }
+  function downloadPrepared() { if (preparedExport.current) { downloadBlob(preparedExport.current, exportName()); setExportProgress('Download started.') } }
+  async function copyPrepared() {
+    if (!preparedExport.current) return
+    try { if (exportSettings.format === 'pdf') throw new Error('Choose an image format to copy.'); let png = preparedExport.current; if (exportSettings.format !== 'png') { const bitmap = await createImageBitmap(preparedExport.current); const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height; canvas.getContext('2d').drawImage(bitmap, 0, 0); bitmap.close(); png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png')); canvas.width = canvas.height = 0 } await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); setExportProgress('Image copied to clipboard.') }
+    catch (cause) { setError(`Clipboard unavailable. ${cause.message}`) }
+  }
+  async function sharePrepared() {
+    if (!preparedExport.current) return
+    try { const shareFile = new File([preparedExport.current], exportName(), { type: preparedExport.current.type }); if (!navigator.canShare?.({ files: [shareFile] })) throw new Error('File sharing is unsupported on this device.'); await navigator.share({ files: [shareFile] }); setExportProgress('Shared successfully.') }
+    catch (cause) { if (cause.name !== 'AbortError') setError(`Sharing unavailable. ${cause.message}`) }
+  }
+  useEffect(() => {
+    const shortcut = event => {
+      if (!(event.ctrlKey || event.metaKey) || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target?.isContentEditable) return
+      if (event.key.toLowerCase() !== 'z') return
+      event.preventDefault(); void jumpHistory(historyRef.current.index + (event.shiftKey ? 1 : -1))
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
   async function downloadEdited(transparent = false, beautified = false) {
     const canvas = canvasRef.current
     if (!canvas || !file) return
@@ -506,6 +679,7 @@ export default function ScreenshotEditorPage() {
       <button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => setLeftOpen(!leftOpen)} aria-expanded={leftOpen}><PanelLeftClose size={17} aria-hidden="true" />Tools</button>
       <button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => setRightOpen(!rightOpen)} aria-expanded={rightOpen}><PanelRightClose size={17} aria-hidden="true" />Properties</button>
       {layers.some(layer => layer.object.visualKind === 'OCR replacement text') && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-100">Modified screenshot</span>}
+      {file && dirty && <span role="status" className="text-xs text-amber-700 dark:text-amber-300">Unsaved edits · save a project to keep them</span>}
       {file && <button type="button" className="studio-input ml-auto inline-flex items-center gap-2 text-sm" onClick={() => downloadEdited()} disabled={busy}><Download size={17} aria-hidden="true" />{privacySafe ? 'Download privacy-clean PNG' : 'Download edited PNG'}</button>}
     </nav>
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,15rem)]">
@@ -551,6 +725,8 @@ export default function ScreenshotEditorPage() {
         {file && tab === 'Removal' && <ScreenshotRemovalPanel settings={redaction} onChange={(key, value) => setRedaction(current => ({ ...current, [key]: value }))} drawing={redactionDrawing} onDrawing={value => { setRedactionDrawing(value); setSelecting(false) }} zones={redactionZones} onRemove={id => setRedactionZones(current => current.filter(zone => zone.id !== id))} onClear={() => setRedactionZones([])} preview={redactionPreview} privacySafe={privacySafe} onPrivacySafe={setPrivacySafe} suggestions={sensitiveSuggestions} onAddSuggestion={addSensitiveSuggestion} onScan={() => { if (!ocrLines.length) void recognizeScreenshot(); else setOcrProgress(`Found ${sensitiveSuggestions.length} sensitive text suggestions`) }} scanning={ocrBusy} />}
         {file && tab === 'Effects' && <ScreenshotEffectsPanel settings={effects} onChange={setEffects} region={effectRegion} selecting={effectSelecting} onSelect={() => { setEffectSelecting(value => !value); setSelecting(false); setRegion(null) }} onClearRegion={() => setEffectRegion(null)} onReset={() => { setEffects(effectDefaults); setEffectRegion(null); setEffectSelecting(false) }} preview={effectPreview} />}
         {file && tab === 'Beautify' && <ScreenshotBeautifierPanel settings={beautify} onChange={setBeautify} preview={beautifyPreview} onDownload={() => downloadEdited(false, true)} onBackground={chooseBeautifyBackground} backgroundName={backgroundName} saved={savedPresets} onSave={saveBeautifyPreset} onDelete={deleteBeautifyPreset} busy={busy} />}
+        {tab === 'History' && <ScreenshotHistoryPanel entries={history.entries} index={history.index} onJump={jumpHistory} onUndo={() => jumpHistory(historyRef.current.index - 1)} onRedo={() => jumpHistory(historyRef.current.index + 1)} onReset={() => { if (original) void importFile(original, true); setEffects(effectDefaults); setRedactionZones([]); setBeautify(beautifyDefaults); setMask(null); setMaskHistory([]) }} autosave={autosave} onAutosave={setAutosave} onSave={saveCurrentProject} onDownloadProject={downloadProject} onOpenProject={openProject} projects={projects} onLoad={openProject} onDelete={removeProject} onClear={removeAllProjects} busy={busy} />}
+        {file && tab === 'Export' && <ScreenshotExportPanel settings={exportSettings} onChange={changeExportSettings} onPrepare={prepareExport} onDownload={downloadPrepared} onCopy={copyPrepared} onShare={sharePrepared} preview={exportPreview} estimate={exportEstimate} actual={exportActual} progress={exportProgress} busy={busy} canRegion={!!region?.width} />}
         {file && tab === 'OCR' && ocrEdit && <ScreenshotOcrEditPanel edit={ocrEdit} onChange={(key, value) => setOcrEdit(current => ({ ...current, [key]: value }))} onCover={coverOcrRegion} onAddText={addOcrReplacement} sampling={sampleTarget} onSample={setSampleTarget} originalUrl={url} editedUrl={editedPreview} dimensions={{ width: image.naturalWidth, height: image.naturalHeight }} onRefresh={() => setPreviewVersion(value => value + 1)} />}
         {file && tab === 'AI' && <ScreenshotAiPanel mask={mask} busy={aiBusy} progress={aiProgress} onProcess={processAi} onCancel={cancelAi} onManual={() => { setMaskHistory(current => mask ? [...current, mask].slice(-10) : current); setMask(createManualMask(image.naturalWidth, image.naturalHeight)); setMaskPainting(false) }} onUndo={undoMask} canUndo={maskHistory.length > 0} onReset={resetAi} painting={maskPainting} onPainting={value => { setMaskPainting(value); setSelecting(false) }} brush={maskBrush} onBrush={setMaskBrush} brushSize={maskBrushSize} onBrushSize={setMaskBrushSize} softness={maskOptions.softness} threshold={maskOptions.threshold} onSoftness={value => setMaskOptions(current => ({ ...current, softness: value }))} onThreshold={value => setMaskOptions(current => ({ ...current, threshold: value }))} onTransparent={() => downloadEdited(true)} onCleanup={() => { setTab('Removal'); setRedaction(current => ({ ...current, mode: 'Solid' })); setRedactionDrawing(true); setMaskPainting(false) }} preview={aiPreview} originalUrl={url} dimensions={{ width: image.naturalWidth, height: image.naturalHeight }} />}
         <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] p-4 dark:bg-[repeating-conic-gradient(#334155_0%_25%,#0f172a_0%_50%)]"
