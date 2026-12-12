@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Canvas, FabricImage, Rect, PencilBrush, Line, Triangle, Circle, Group, Text } from 'fabric'
 
-export default function ScreenshotCanvas({ image, onReady, onSelection, onLayersChange, cropMode, onCropRegion, panMode, onPanMode, annotation }) {
+export default function ScreenshotCanvas({ image, onReady, onSelection, onLayersChange, cropMode, onCropRegion, panMode, onPanMode, annotation, redactionEnabled, redactionShape, redactionZones = [], onRedactionRegion, ocrLines = [], selectedOcrId, onSelectOcr }) {
   const element = useRef(null)
   const container = useRef(null)
   const instance = useRef(null)
@@ -10,6 +10,9 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
   const cropStart = useRef(null)
   const cropRegion = useRef(null)
   const [region, setRegion] = useState(null)
+  const redactionStart = useRef(null)
+  const redactionPath = useRef([])
+  const [redactionPoints, setRedactionPoints] = useState([])
   const stepNumber = useRef(1)
 
   useEffect(() => {
@@ -72,6 +75,32 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
     if (cropRegion.current?.width > 2 && cropRegion.current?.height > 2) onCropRegion(cropRegion.current)
     cropStart.current = null
   }
+  function redactionDown(event) {
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const point = cropPoint(event)
+    redactionStart.current = point
+    redactionPath.current = [point]
+    setRedactionPoints([point])
+  }
+  function redactionMove(event) {
+    if (!redactionStart.current) return
+    const point = cropPoint(event)
+    redactionPath.current = redactionShape === 'Rectangle' ? [redactionStart.current, point] : redactionPath.current.length < 1000 ? [...redactionPath.current, point] : redactionPath.current
+    setRedactionPoints(redactionPath.current)
+  }
+  function redactionUp(event) {
+    if (!redactionStart.current) return
+    const point = cropPoint(event)
+    const points = redactionShape === 'Rectangle' ? [redactionStart.current, point] : [...redactionPath.current, point]
+    const xs = points.map(item => item.x), ys = points.map(item => item.y)
+    if (Math.max(...xs) - Math.min(...xs) > 2 && Math.max(...ys) - Math.min(...ys) > 2) onRedactionRegion({ shape: redactionShape, points })
+    redactionStart.current = null
+    redactionPath.current = []
+    setRedactionPoints([])
+  }
+  const redactionSvg = zone => zone.shape === 'Rectangle'
+    ? <rect x={Math.min(zone.points[0].x, zone.points[1].x)} y={Math.min(zone.points[0].y, zone.points[1].y)} width={Math.abs(zone.points[1].x - zone.points[0].x)} height={Math.abs(zone.points[1].y - zone.points[0].y)} />
+    : <polygon points={zone.points.map(point => `${point.x},${point.y}`).join(' ')} />
 
   useEffect(() => {
     const canvas = instance.current
@@ -187,6 +216,11 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, onLayers
         <canvas ref={element} aria-label="Interactive screenshot canvas" />
         {cropMode && <div className="absolute inset-0 z-10 cursor-crosshair touch-none" aria-label="Drag to select crop region" onPointerDown={cropDown} onPointerMove={cropMove} onPointerUp={cropUp} onPointerCancel={cropUp}>
           {region && <div className="pointer-events-none absolute border-2 border-indigo-500 bg-indigo-500/20" style={{ left: `${region.x / image.naturalWidth * 100}%`, top: `${region.y / image.naturalHeight * 100}%`, width: `${region.width / image.naturalWidth * 100}%`, height: `${region.height / image.naturalHeight * 100}%` }} />}
+        </div>}
+        {redactionZones.length > 0 && <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${image.naturalWidth} ${image.naturalHeight}`} aria-hidden="true">{redactionZones.map(zone => <g key={zone.id} fill={zone.mode === 'Solid' ? zone.color : '#6366f1'} fillOpacity=".28" stroke="#f43f5e" strokeWidth="2">{redactionSvg(zone)}</g>)}</svg>}
+        {ocrLines.length > 0 && <svg className="absolute inset-0 h-full w-full" viewBox={`0 0 ${image.naturalWidth} ${image.naturalHeight}`} style={{ pointerEvents: 'none' }} aria-label="Detected text regions">{ocrLines.map(line => <rect key={line.id} x={line.bbox.x0} y={line.bbox.y0} width={line.bbox.x1 - line.bbox.x0} height={line.bbox.y1 - line.bbox.y0} fill={selectedOcrId === line.id ? '#facc15' : '#6366f1'} fillOpacity=".22" stroke={selectedOcrId === line.id ? '#ca8a04' : '#6366f1'} strokeWidth="1" style={{ pointerEvents: 'all', cursor: 'pointer' }} onClick={() => onSelectOcr(line.id)} />)}</svg>}
+        {redactionEnabled && <div className="absolute inset-0 z-20 cursor-crosshair touch-none" aria-label="Draw redaction region" onPointerDown={redactionDown} onPointerMove={redactionMove} onPointerUp={redactionUp} onPointerCancel={redactionUp}>
+          {redactionPoints.length > 1 && <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${image.naturalWidth} ${image.naturalHeight}`} aria-hidden="true"><g fill="#f43f5e" fillOpacity=".2" stroke="#f43f5e" strokeWidth="2">{redactionSvg({ shape: redactionShape, points: redactionPoints })}</g></svg>}
         </div>}
       </div>
     </div>
