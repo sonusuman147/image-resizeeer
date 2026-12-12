@@ -9,6 +9,7 @@ import { createVisualElement, updateVisualElement } from '../utils/screenshotEle
 import ScreenshotTextPanel from '../components/ScreenshotTextPanel'
 import { addTextBox, applyTextStyle, initialTextStyle, loadLocalFont, textStyleFromObject } from '../utils/screenshotText'
 import { Textbox } from 'fabric'
+import ScreenshotLayersPanel from '../components/ScreenshotLayersPanel'
 
 const tabs = [
   { name: 'Capture', description: 'Import an image, paste it, or choose a screen, window, or tab to capture.' },
@@ -19,7 +20,7 @@ const tabs = [
   { name: 'Removal', path: '/background-remover', description: 'Use a manual mask or remove a portrait background.' },
   { name: 'Effects', path: '/photo-editor', description: 'Apply photo adjustments and presets.' },
   { name: 'AI', path: '/background-remover', description: 'Open on-device portrait segmentation.' },
-  { name: 'Layers', path: '/collage', description: 'Arrange multiple images in a custom layout.' },
+  { name: 'Layers', description: 'Organize, group, and protect screenshot editing objects.' },
 ]
 
 export default function ScreenshotEditorPage() {
@@ -42,12 +43,28 @@ export default function ScreenshotEditorPage() {
   const [elementStyle, setElementStyle] = useState({ fill: '#6366f1', border: '#312e81', borderWidth: 2, opacity: 100, shadow: false, text: 'Label', emoji: '⭐' })
   const [textStyle, setTextStyle] = useState(initialTextStyle)
   const [customFonts, setCustomFonts] = useState([])
+  const [layers, setLayers] = useState([])
+  const [selectedIds, setSelectedIds] = useState([])
   const fontsRef = useRef([])
+  const layerCounter = useRef(0)
   const source = useRef(null)
   const request = useRef(0)
   const canvasRef = useRef(null)
-  const onCanvasReady = useCallback(canvas => { canvasRef.current = canvas }, [])
-  const onSelection = useCallback(object => { setSelected(object); if (object instanceof Textbox) setTextStyle(textStyleFromObject(object)) }, [])
+  const onLayersChange = useCallback(canvas => {
+    if (!canvas) { setLayers([]); return }
+    const objects = canvas.getObjects()
+    objects.forEach(object => {
+      if (!object.layerId) object.layerId = ++layerCounter.current
+      if (!object.layerName) object.layerName = object.layerRole ? 'Original screenshot' : object.visualKind || object.type || 'Object'
+    })
+    setLayers([...objects].reverse().map(object => ({ object, id: object.layerId, name: object.layerName, base: !!object.layerRole })))
+  }, [])
+  const onCanvasReady = useCallback(canvas => { canvasRef.current = canvas; onLayersChange(canvas) }, [onLayersChange])
+  const onSelection = useCallback(object => {
+    setSelected(object)
+    setSelectedIds(canvasRef.current?.getActiveObjects().map(item => item.layerId) || [])
+    if (object instanceof Textbox) setTextStyle(textStyleFromObject(object))
+  }, [])
   const onCropRegion = useCallback(value => setRegion(value), [])
   useEffect(() => () => { request.current++; if (source.current) URL.revokeObjectURL(source.current) }, [])
   useEffect(() => () => { fontsRef.current.forEach(({ face, url }) => { document.fonts.delete(face); URL.revokeObjectURL(url) }) }, [])
@@ -75,7 +92,7 @@ export default function ScreenshotEditorPage() {
       if (id !== request.current) { URL.revokeObjectURL(loaded.url); return }
       if (source.current) URL.revokeObjectURL(source.current)
       source.current = loaded.url
-      setFile(nextFile); setImage(loaded.img); setUrl(loaded.url); setRegion(null); setSelecting(false)
+      setFile(nextFile); setImage(loaded.img); setUrl(loaded.url); setRegion(null); setSelecting(false); setSelected(null); setSelectedIds([])
       if (!preserveOriginal) setOriginal(nextFile)
     } catch (cause) { if (id === request.current) setError(cause.message) }
     finally { if (id === request.current) setBusy(false) }
@@ -263,9 +280,10 @@ export default function ScreenshotEditorPage() {
           <p className="text-xs text-slate-500">Select an element to change its style. Drag or use arrow keys to reposition; use canvas handles to resize and rotate.</p>
         </section>}
         {file && tab === 'Text' && <ScreenshotTextPanel style={textStyle} onChange={changeTextStyle} onAdd={addText} onFontUpload={uploadFont} customFonts={customFonts} selectedText={selected instanceof Textbox} />}
+        {file && tab === 'Layers' && <ScreenshotLayersPanel canvas={canvasRef.current} layers={layers} selectedIds={selectedIds} onRefresh={onLayersChange} />}
         <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-2xl bg-[repeating-conic-gradient(#e2e8f0_0%_25%,white_0%_50%)] bg-[length:20px_20px] p-4 dark:bg-[repeating-conic-gradient(#334155_0%_25%,#0f172a_0%_50%)]"
           onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void importFile(event.dataTransfer.files?.[0]) }}>
-          {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} cropMode={selecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}
+          {file ? <ScreenshotCanvas image={image} onReady={onCanvasReady} onSelection={onSelection} onLayersChange={onLayersChange} cropMode={selecting} onCropRegion={onCropRegion} panMode={panMode} onPanMode={setPanMode} annotation={tab === 'Draw' ? annotation : { ...annotation, tool: 'Select' }} /> : <div className="text-center text-sm text-slate-600 dark:text-slate-300"><ImagePlus className="mx-auto mb-3" aria-hidden="true" /><p>Import, drop, or paste an image, or capture your screen with permission.</p></div>}
         </div>
         {file && <div className="flex flex-wrap gap-2"><button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(!selecting); setRegion(null) }}><Crop size={16} aria-hidden="true" />{selecting ? 'Cancel region' : 'Select region'}</button>{region?.width > 0 && region?.height > 0 && <button type="button" className="studio-button" onClick={applyCrop} disabled={busy}>Crop to region</button>}<button type="button" className="studio-input inline-flex items-center gap-2 text-sm" onClick={() => { setSelecting(false); setRegion(null) }}><RotateCcw size={16} aria-hidden="true" />Clear selection</button></div>}
       </div>

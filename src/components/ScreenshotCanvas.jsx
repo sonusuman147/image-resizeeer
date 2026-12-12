@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Canvas, FabricImage, Rect, PencilBrush, Line, Triangle, Circle, Group, Text } from 'fabric'
 
-export default function ScreenshotCanvas({ image, onReady, onSelection, cropMode, onCropRegion, panMode, onPanMode, annotation }) {
+export default function ScreenshotCanvas({ image, onReady, onSelection, onLayersChange, cropMode, onCropRegion, panMode, onPanMode, annotation }) {
   const element = useRef(null)
   const container = useRef(null)
   const instance = useRef(null)
@@ -21,11 +21,13 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, cropMode
       preserveObjectStacking: true,
     })
     instance.current = canvas
-    const background = new FabricImage(image, { left: 0, top: 0, selectable: false, evented: false })
+    const background = new FabricImage(image, { left: 0, top: 0, selectable: false, evented: false, layerRole: 'background', layerName: 'Original screenshot' })
     canvas.add(background)
     canvas.sendObjectToBack(background)
-    canvas.on('selection:created', event => onSelection(event.selected?.[0] || null))
-    canvas.on('selection:updated', event => onSelection(event.selected?.[0] || null))
+    canvas.on('object:added', () => onLayersChange(canvas))
+    canvas.on('object:removed', () => onLayersChange(canvas))
+    canvas.on('selection:created', () => onSelection(canvas.getActiveObject()))
+    canvas.on('selection:updated', () => onSelection(canvas.getActiveObject()))
     canvas.on('selection:cleared', () => onSelection(null))
     canvas.on('text:changed', event => onSelection(event.target))
     canvas.on('object:modified', event => onSelection(event.target))
@@ -41,14 +43,14 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, cropMode
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
       const selected = canvas.getActiveObject()
       if (!selected) return
-      if (event.key === 'Delete' || event.key === 'Backspace') { canvas.remove(selected); canvas.discardActiveObject(); canvas.requestRenderAll(); onSelection(null); return }
+      if (event.key === 'Delete' || event.key === 'Backspace') { if (selected.layerRole) return; canvas.remove(...canvas.getActiveObjects().filter(object => !object.layerRole)); canvas.discardActiveObject(); canvas.requestRenderAll(); onSelection(null); return }
       const movement = event.shiftKey ? 10 : 1
       const delta = { ArrowLeft: [-movement, 0], ArrowRight: [movement, 0], ArrowUp: [0, -movement], ArrowDown: [0, movement] }[event.key]
       if (delta) { event.preventDefault(); selected.set({ left: selected.left + delta[0], top: selected.top + delta[1] }); selected.setCoords(); canvas.requestRenderAll() }
     }
     window.addEventListener('keydown', keydown)
     return () => { window.removeEventListener('keydown', keydown); onReady(null); instance.current = null; canvas.dispose() }
-  }, [image, onReady, onSelection])
+  }, [image, onReady, onSelection, onLayersChange])
 
   function cropPoint(event) {
     const bounds = event.currentTarget.getBoundingClientRect()
@@ -137,9 +139,9 @@ export default function ScreenshotCanvas({ image, onReady, onSelection, cropMode
   }
   function eraseSelected() {
     const canvas = instance.current
-    const object = canvas?.getActiveObject()
-    if (!object) return
-    canvas.remove(object); canvas.discardActiveObject(); canvas.requestRenderAll(); onSelection(null)
+    const objects = canvas?.getActiveObjects().filter(object => !object.layerRole)
+    if (!objects?.length) return
+    canvas.remove(...objects); canvas.discardActiveObject(); canvas.requestRenderAll(); onSelection(null)
   }
 
   function addRectangle() {
